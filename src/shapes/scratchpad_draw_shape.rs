@@ -52,8 +52,9 @@ impl Scratchpad {
             }
         }
         if with_ids {
-            // plotpy draws these labels on a circular background box; figsvg has no
-            // text background, so they are plain text here.
+            // The white disc stands in for the circular background box that plotpy drew
+            // behind each label, keeping the red rim for corner nodes and the gold one
+            // for mid-side nodes.
             let m_corner_max = match self.geo_kind.class() {
                 GeoClass::Lin => 2,
                 GeoClass::Tri => 3,
@@ -62,10 +63,17 @@ impl Scratchpad {
                 GeoClass::Hex => 8,
             };
             for m in 0..self.geo_nnode() {
-                let size = if m < m_corner_max { 10.0 } else { 8.0 };
+                let (size, rim) = if m < m_corner_max {
+                    (10.0, Colour::new(0xff, 0x00, 0x00))
+                } else {
+                    (8.0, Colour::new(0xff, 0xd7, 0x00))
+                };
                 let text = format!("{m}");
                 let point = layout.map([self.xxt.get(0, m), self.xxt.get(1, m)]);
-                canvas.text(&text, point, size, Anchor::MiddleBaseline, Colour::BLACK);
+                let radius = 0.55 * size + 1.5;
+                canvas.circle(point, radius, &Stroke::hairline().with_colour(rim), Some(Colour::WHITE));
+                let text_point = [point[0], point[1] + 0.35 * size];
+                canvas.text(&text, text_point, size, Anchor::MiddleBaseline, Colour::BLACK);
             }
         }
     }
@@ -211,6 +219,20 @@ mod tests {
         assert!(svg.contains("stroke=\"#0a3c8f\""));
         assert!(svg.contains("stroke-width=\"3\""));
 
+        // one white disc behind each id, rimmed in red for the corner nodes
+        assert_eq!(svg.matches("fill=\"#ffffff\"").count(), 4, "one disc per node id");
+        assert_eq!(
+            svg.matches("stroke=\"#ff0000\"").count(),
+            4,
+            "red rims for the corner ids"
+        );
+        assert!(!svg.contains("#ffd700"), "a corner-only shape has no gold rims");
+        assert_eq!(
+            svg.matches("r=\"7\"").count(),
+            4,
+            "radius 7 for the 10 px corner labels"
+        );
+
         // node ids of the corners
         for m in 0..4 {
             assert!(svg.contains(&format!(">{m}</text>")), "missing node id {m}");
@@ -221,6 +243,59 @@ mod tests {
             svg.contains(&format!("x=\"{}\"", number(corner[0]))),
             "missing the label at node 1"
         );
+        let y = number(corner[1] + 0.35 * 10.0);
+        assert!(
+            svg.contains(&format!("y=\"{y}\"")),
+            "the label at node 1 must sit on the node"
+        );
+    }
+
+    #[test]
+    fn draw_shape_rims_the_mid_side_ids_in_gold() {
+        let pad = aux::gen_scratchpad_with_coords(2, GeoKind::Qua8);
+        let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        pad.draw_shape(&mut canvas, &layout, Colour::BLACK, true);
+
+        let path = std::env::temp_dir().join(format!("gemlab_scratchpad_draw_shape_qua8_{}.svg", std::process::id()));
+        canvas.save(&path).map_err(|_| "cannot save SVG file").unwrap();
+        let svg = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        // one white disc per node, red on the corners and gold on the mid-side nodes
+        assert_eq!(svg.matches("fill=\"#ffffff\"").count(), 8, "one disc per node id");
+        assert_eq!(
+            svg.matches("stroke=\"#ff0000\"").count(),
+            4,
+            "red rims for the corner ids"
+        );
+        assert_eq!(
+            svg.matches("stroke=\"#ffd700\"").count(),
+            4,
+            "gold rims for the mid-side ids"
+        );
+        assert_eq!(
+            svg.matches("r=\"7\"").count(),
+            4,
+            "radius 7 for the 10 px corner labels"
+        );
+        assert_eq!(
+            svg.matches("r=\"5.9\"").count(),
+            4,
+            "radius 5.9 for the 8 px mid-side labels"
+        );
+
+        // the ids themselves, the corner ones at 10 px and the mid-side ones at 8 px
+        for m in 0..8 {
+            assert!(svg.contains(&format!(">{m}</text>")), "missing node id {m}");
+        }
+        assert_eq!(svg.matches("font-size=\"10\"").count(), 4);
+        assert_eq!(svg.matches("font-size=\"8\"").count(), 4);
+
+        // a mid-side label is centred vertically on its node
+        let mid = layout.map([pad.xxt.get(0, 4), pad.xxt.get(1, 4)]);
+        let y = number(mid[1] + 0.35 * 8.0);
+        assert!(svg.contains(&format!("y=\"{y}\"")), "missing the label at node 4");
     }
 
     #[test]
