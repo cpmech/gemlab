@@ -510,7 +510,8 @@ impl GraphDir {
         // edge, rotating about its own anchor point so that it lies along the edge
         for (at, lbl, vertical) in &edge_labels {
             if *vertical {
-                canvas.group(Some(Transform::rotate(90.0, at[0], at[1])), None, |c| {
+                // SVG's +angle is clockwise (y grows down), matplotlib's counter-clockwise, so -90 reads bottom-to-top.
+                canvas.group(Some(Transform::rotate(-90.0, at[0], at[1])), None, |c| {
                     c.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Colour::new(0x00, 0x74, 0xc5));
                 });
             } else {
@@ -786,10 +787,10 @@ mod tests {
         let horizontal_svg = std::fs::read_to_string(&horizontal_path).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
 
-        // the label of the vertical edge turns with it, so it sits inside a 90° rotated group
+        // the label of the vertical edge turns with it, so it sits inside a -90° rotated group
         let lbl = ">0| $10.0</text>";
         let open = vertical_svg
-            .find("<g transform=\"rotate(90 ")
+            .find("<g transform=\"rotate(-90 ")
             .expect("the label of the vertical edge must be rotated");
         let text = vertical_svg.find(lbl).expect("the vertical edge label is missing");
         let close = open + vertical_svg[open..].find("</g>").unwrap();
@@ -802,15 +803,17 @@ mod tests {
             "the label must sit between the group tags: label at {text}, group closes at {close}"
         );
         // the vertical document has a single edge, which explains its single rotated group
-        assert_eq!(vertical_svg.matches("<g transform=\"rotate(90 ").count(), 1);
+        assert_eq!(vertical_svg.matches("<g transform=\"rotate(-90 ").count(), 1);
 
-        // the label of the horizontal edge stays horizontal: no rotated group at all
+        // the label of the horizontal edge stays horizontal: no rotated group of either sign
         assert!(horizontal_svg.contains(lbl), "the horizontal edge label is missing");
-        assert_eq!(
-            horizontal_svg.matches("<g transform=\"rotate(90 ").count(),
-            0,
-            "the horizontal edge label must not be rotated"
-        );
+        for sign in ["rotate(90 ", "rotate(-90 "] {
+            assert_eq!(
+                horizontal_svg.matches(sign).count(),
+                0,
+                "the horizontal edge label must not be rotated, but {sign:?} is present"
+            );
+        }
     }
 
     #[test]
