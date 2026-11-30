@@ -5,8 +5,8 @@ pub use canvas2d::Style2D;
 pub use viewport::Layout;
 
 use super::canvas2d::{
-    cell_fill, cell_label, deduplicated_edges, draw_edge, draw_frame, edge_path, lin_cell_stroke, point_dot,
-    point_label, EDGE_MARKER_PX,
+    cell_fill, cell_label, deduplicated_edges, draw_edge, draw_frame, draw_normal_vector, edge_path, lin_cell_stroke,
+    point_dot, point_label, EDGE_MARKER_PX,
 };
 use super::{Features, Mesh};
 use crate::mesh::Triangulation;
@@ -1008,10 +1008,17 @@ impl<'a> Draw<'a> {
 
     /// Draws normal vectors on boundary edges, faces, and shells
     ///
-    /// **Note:** The 2D output of this method is drawn on the plotpy layers and is not part of
-    /// the 2D SVG written by [Draw::all], which renders onto the figsvg canvas.
+    /// A 2D normal is a hairline shaft along the outward normal with a small filled
+    /// arrowhead; it is black in both styles.
     pub fn normal_vectors(&mut self, features: &Features) -> Result<(), StrError> {
         let ndim = features.mesh.ndim;
+        if ndim == 2 {
+            let mesh = features.mesh;
+            self.ensure_canvas_2d(mesh);
+            let layout = self.copy_layout_2d();
+            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+            return draw_normal_vectors_2d(canvas, &layout, features, self.m_normal_vector);
+        }
         let mut sum = 0.0;
         for i in 0..ndim {
             sum += f64::abs(features.max[i] - features.min[i]) * f64::abs(features.max[i] - features.min[i]);
@@ -1021,61 +1028,17 @@ impl<'a> Draw<'a> {
         let ksi4 = &[0.0, 0.0, 0.0];
         let mut un = Tensor1::new();
         let mut x = Tensor1::new();
-        if ndim == 2 {
-            // iterate in deterministic (sorted) order because `features.edges` is a HashMap
-            let mut edge_keys: Vec<_> = features.edges.keys().copied().collect();
-            edge_keys.sort();
-            for edge_key in edge_keys {
-                let edge = &features.edges[&edge_key];
-                let ncell = features.all_2d_edges[&edge_key].len();
-                if ncell == 1 {
-                    // only boundary edges
-                    let mut pad = Scratchpad::new(ndim, edge.kind)?;
-                    features.mesh.set_pad(&mut pad, &edge.points);
-                    pad.calc_normal_vector(&mut un, ksi4)?;
-                    pad.calc_coords(&mut x, ksi4)?;
-                    self.canvas_normals_2d.draw_arrow(
-                        x.get(0),
-                        x.get(1),
-                        x.get(0) + s * un.get(0),
-                        x.get(1) + s * un.get(1),
-                    );
-                }
-            }
-            self.plot.add(&self.canvas_normals_2d);
-        } else {
-            // iterate in deterministic (sorted) order because `features.faces` is a HashMap
-            let mut face_keys: Vec<_> = features.faces.keys().copied().collect();
-            face_keys.sort();
-            for face_key in face_keys {
-                let face = &features.faces[&face_key];
-                let ncell = features.all_faces[&face_key].len();
-                if ncell == 1 {
-                    // boundary faces only
-                    let mut pad = Scratchpad::new(ndim, face.kind)?;
-                    features.mesh.set_pad(&mut pad, &face.points);
-                    if face.kind.class() == GeoClass::Tri {
-                        pad.calc_normal_vector(&mut un, ksi3)?;
-                        pad.calc_coords(&mut x, ksi3)?;
-                    } else {
-                        pad.calc_normal_vector(&mut un, ksi4)?;
-                        pad.calc_coords(&mut x, ksi4)?;
-                    }
-                    self.canvas_normals_3d.polyline_3d_begin();
-                    self.canvas_normals_3d.polyline_3d_add(x.get(0), x.get(1), x.get(2));
-                    self.canvas_normals_3d.polyline_3d_add(
-                        x.get(0) + s * un.get(0),
-                        x.get(1) + s * un.get(1),
-                        x.get(2) + s * un.get(2),
-                    );
-                    self.canvas_normals_3d.polyline_3d_end();
-                }
-            }
-            for cell_id in &features.shells {
-                let cell = &features.mesh.cells[*cell_id];
-                let mut pad = Scratchpad::new(ndim, cell.kind)?;
-                features.mesh.set_pad(&mut pad, &cell.points);
-                if cell.kind.class() == GeoClass::Tri {
+        // iterate in deterministic (sorted) order because `features.faces` is a HashMap
+        let mut face_keys: Vec<_> = features.faces.keys().copied().collect();
+        face_keys.sort();
+        for face_key in face_keys {
+            let face = &features.faces[&face_key];
+            let ncell = features.all_faces[&face_key].len();
+            if ncell == 1 {
+                // boundary faces only
+                let mut pad = Scratchpad::new(ndim, face.kind)?;
+                features.mesh.set_pad(&mut pad, &face.points);
+                if face.kind.class() == GeoClass::Tri {
                     pad.calc_normal_vector(&mut un, ksi3)?;
                     pad.calc_coords(&mut x, ksi3)?;
                 } else {
@@ -1091,8 +1054,28 @@ impl<'a> Draw<'a> {
                 );
                 self.canvas_normals_3d.polyline_3d_end();
             }
-            self.plot.add(&self.canvas_normals_3d);
         }
+        for cell_id in &features.shells {
+            let cell = &features.mesh.cells[*cell_id];
+            let mut pad = Scratchpad::new(ndim, cell.kind)?;
+            features.mesh.set_pad(&mut pad, &cell.points);
+            if cell.kind.class() == GeoClass::Tri {
+                pad.calc_normal_vector(&mut un, ksi3)?;
+                pad.calc_coords(&mut x, ksi3)?;
+            } else {
+                pad.calc_normal_vector(&mut un, ksi4)?;
+                pad.calc_coords(&mut x, ksi4)?;
+            }
+            self.canvas_normals_3d.polyline_3d_begin();
+            self.canvas_normals_3d.polyline_3d_add(x.get(0), x.get(1), x.get(2));
+            self.canvas_normals_3d.polyline_3d_add(
+                x.get(0) + s * un.get(0),
+                x.get(1) + s * un.get(1),
+                x.get(2) + s * un.get(2),
+            );
+            self.canvas_normals_3d.polyline_3d_end();
+        }
+        self.plot.add(&self.canvas_normals_3d);
         Ok(())
     }
 
@@ -1303,9 +1286,14 @@ impl<'a> Draw<'a> {
             if self.show_point_ids {
                 self.point_ids(mesh);
             }
-            if self.show_edge_markers {
+            if self.show_edge_markers || self.show_normal_vectors {
                 let features = Features::new(mesh, false);
-                self.edge_markers(&features)?;
+                if self.show_edge_markers {
+                    self.edge_markers(&features)?;
+                }
+                if self.show_normal_vectors {
+                    self.normal_vectors(&features)?;
+                }
             }
             if self.style_2d == Style2D::Diagnostic && !self.hide_axes {
                 let layout = self.copy_layout_2d();
@@ -1479,6 +1467,38 @@ fn draw_edge_markers_2d(
                 FigColour::BLACK,
             );
         });
+    }
+    Ok(())
+}
+
+/// Draws the 2D normal vectors of the boundary edges
+fn draw_normal_vectors_2d(
+    canvas: &mut FigCanvas,
+    layout: &Layout,
+    features: &Features,
+    m_normal_vector: f64,
+) -> Result<(), StrError> {
+    let mesh = features.mesh;
+    let s = bbox_diagonal(features) * m_normal_vector;
+    let ksi = &[0.0, 0.0];
+    let mut un = Tensor1::new();
+    let mut x = Tensor1::new();
+
+    // iterate in deterministic (sorted) order because `features.edges` is a HashMap
+    let mut edge_keys: Vec<_> = features.edges.keys().copied().collect();
+    edge_keys.sort();
+    for edge_key in edge_keys {
+        let edge = &features.edges[&edge_key];
+        if features.all_2d_edges[&edge_key].len() != 1 {
+            continue; // boundary edges only
+        }
+        let mut pad = Scratchpad::new(mesh.ndim, edge.kind)?;
+        mesh.set_pad(&mut pad, &edge.points);
+        pad.calc_normal_vector(&mut un, ksi)?;
+        pad.calc_coords(&mut x, ksi)?;
+        let base = layout.map([x.get(0), x.get(1)]);
+        let tip = layout.map([x.get(0) + s * un.get(0), x.get(1) + s * un.get(1)]);
+        draw_normal_vector(canvas, base, tip);
     }
     Ok(())
 }
@@ -1730,6 +1750,35 @@ mod tests {
         // the top and bottom normals are vertical (90 degrees); the left and right ones are horizontal (0)
         assert_eq!(svg.matches("transform=\"rotate(90 ").count(), 4);
         assert_eq!(svg.matches("transform=\"rotate(0 ").count(), 2);
+    }
+
+    #[test]
+    fn draw_2d_normal_vectors_match_the_boundary_edges() {
+        let mesh = Samples::two_qua4();
+        let features = Features::new(&mesh, true);
+        let boundary = features
+            .edges
+            .keys()
+            .filter(|key| features.all_2d_edges[*key].len() == 1)
+            .count();
+        assert_eq!(boundary, 6);
+
+        let mut draw = Draw::new();
+        draw.show_normal_vectors(true);
+        let svg = render_2d_text(&mut draw, &mesh, "normals");
+
+        // one filled arrowhead and one hairline shaft per boundary edge
+        assert_eq!(svg.matches("<polygon").count(), boundary);
+        assert_eq!(svg.matches("<line ").count(), boundary);
+        assert_eq!(svg.matches("fill=\"#000000\" />").count(), boundary);
+        assert!(svg.contains("stroke-width=\"0.53\""));
+
+        // the diagnostic style keeps the normals black; its filled cells add polygons too
+        let mut draw = Draw::new();
+        draw.set_style_2d(Style2D::Diagnostic).show_normal_vectors(true);
+        let svg = render_2d_text(&mut draw, &mesh, "normals_diagnostic");
+        assert_eq!(svg.matches("fill=\"#000000\" />").count(), boundary);
+        assert_eq!(svg.matches("<polygon").count(), boundary + mesh.cells.len());
     }
 
     #[test]

@@ -214,6 +214,28 @@ pub(crate) fn lin_cell_stroke(style: Style2D) -> Stroke {
 /// Font size of an edge marker, in page pixels.
 pub(crate) const EDGE_MARKER_PX: f64 = 9.0;
 
+/// Length of a normal-vector arrowhead along its axis, in page pixels.
+pub(crate) const NORMAL_ARROW_PX: f64 = 5.0;
+
+/// Draws a hairline normal-vector shaft from `base` with a small filled arrowhead at `tip`.
+pub(crate) fn draw_normal_vector(canvas: &mut Canvas, base: [f64; 2], tip: [f64; 2]) {
+    let (dx, dy) = (tip[0] - base[0], tip[1] - base[1]);
+    let length = f64::hypot(dx, dy);
+    if !length.is_finite() || length <= 0.0 {
+        return;
+    }
+    canvas.line(base, tip, &Stroke::hairline());
+
+    // the arrowhead is filled geometry; it shrinks on a shaft shorter than its length
+    let (ux, uy) = (dx / length, dy / length);
+    let head = NORMAL_ARROW_PX.min(0.8 * length);
+    let half = head / 3.0;
+    let centre = [tip[0] - head * ux, tip[1] - head * uy];
+    let left = [centre[0] - half * uy, centre[1] + half * ux];
+    let right = [centre[0] + half * uy, centre[1] - half * ux];
+    canvas.polygon(&[tip, left, right], &Stroke::hairline(), Some(Colour::BLACK));
+}
+
 /// Appends the SVG path for a linear or curved edge.
 ///
 /// The points are page coordinates in the order of the edge control nodes.
@@ -516,6 +538,27 @@ mod tests {
         let svg = canvas.finish();
         assert!(svg.contains("d=\"M 0 0 L 10 0\""));
         assert!(svg.contains("stroke-width=\"0.53\""));
+    }
+
+    #[test]
+    fn normal_vectors_are_a_hairline_with_a_filled_head() {
+        let mut canvas = Canvas::new(100.0, 100.0);
+        draw_normal_vector(&mut canvas, [50.0, 50.0], [50.0, 30.0]);
+        let svg = canvas.finish();
+        assert!(svg.contains("<line x1=\"50\" y1=\"50\" x2=\"50\" y2=\"30\" stroke=\"#000000\" stroke-width=\"0.53\""));
+        assert_eq!(svg.matches("<polygon").count(), 1);
+        assert!(svg.contains("fill=\"#000000\" />"));
+        // the head points along the shaft: its tip is the shaft tip
+        assert!(svg.contains("<polygon points=\"50,30 "));
+    }
+
+    #[test]
+    fn normal_vectors_of_zero_length_draw_nothing() {
+        let mut canvas = Canvas::new(100.0, 100.0);
+        draw_normal_vector(&mut canvas, [10.0, 10.0], [10.0, 10.0]);
+        let svg = canvas.finish();
+        assert!(!svg.contains("<line"));
+        assert!(!svg.contains("<polygon"));
     }
 
     #[test]
