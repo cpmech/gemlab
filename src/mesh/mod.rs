@@ -62,6 +62,9 @@ pub use blocks2d::*;
 pub use blocks3d::*;
 pub use core::*;
 pub use draw::*;
+
+pub(crate) use draw::canvas2d::draw_lattice;
+
 pub use edges::*;
 pub use enums::*;
 pub use faces::*;

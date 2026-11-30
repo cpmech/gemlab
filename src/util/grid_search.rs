@@ -1,7 +1,8 @@
 use super::num_divisions;
 use crate::geometry::{point_circle_distance, point_cylinder_distance, point_line_distance, point_point_distance};
+use crate::mesh::{draw_lattice, Canvas, Colour, Layout, Stroke};
 use crate::StrError;
-use plotpy::{Canvas, Curve, Plot, Text};
+use figsvg::Anchor;
 use russell_lab::math::{SQRT_2, SQRT_3};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -71,9 +72,9 @@ type Containers = HashMap<ContainerKey, Container>;
 /// # Examples
 ///
 /// ```
+/// use gemlab::mesh::{Canvas, Layout};
 /// use gemlab::util::GridSearch;
 /// use gemlab::StrError;
-/// use plotpy::Plot;
 /// use russell_lab::math::SQRT_2;
 ///
 /// fn main() -> Result<(), StrError> {
@@ -84,9 +85,12 @@ type Containers = HashMap<ContainerKey, Container>;
 ///     assert_eq!(grid.search(&[5.5, SQRT_2])?, Some(123));
 ///     assert_eq!(grid.search(&[5.501, SQRT_2])?, None);
 ///     if false {
-///         let mut plot = Plot::new();
-///         grid.draw(&mut plot, true)?;
-///         plot.set_equal_axes(true).save("/tmp/gemlab/doc_grid_search.svg")?;
+///         let layout = Layout::new((800.0, 600.0), (-1.0, 11.0, -1.0, 11.0), false);
+///         let mut canvas = Canvas::new(800.0, 600.0);
+///         grid.draw(&mut canvas, &layout, true)?;
+///         canvas
+///             .save(std::path::Path::new("/tmp/gemlab/doc_grid_search.svg"))
+///             .map_err(|_| "cannot save SVG file")?;
 ///     }
 ///     Ok(())
 /// }
@@ -605,51 +609,65 @@ impl GridSearch {
         Ok(ids)
     }
 
-    /// Draws grid and items
-    pub fn draw(&self, plot: &mut Plot, with_ids: bool) -> Result<(), StrError> {
-        // draw grid
-        let xmin = self.xmin[..self.ndim].to_vec();
-        let xmax = self.xmax[..self.ndim].to_vec();
-        let ndiv = self.ndiv[..self.ndim].to_vec();
-        let mut canvas = Canvas::new();
-        canvas
-            .set_alt_text_color("#5d5d5d")
-            .draw_grid(&xmin, &xmax, &ndiv, false, with_ids)?;
-        plot.add(&canvas);
+    /// Draws the search lattice, the items, and their ids
+    ///
+    /// # Note
+    ///
+    /// 3D grids are not available on the figsvg path until Phase 2C; this method
+    /// returns an error for them.
+    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout, with_ids: bool) -> Result<(), StrError> {
+        if self.ndim == 3 {
+            return Err("3D drawing is not available on the figsvg path until Phase 2C");
+        }
 
-        // draw items
-        let mut curve = Curve::new();
-        let mut text = Text::new();
-        curve
-            .set_marker_style("o")
-            .set_marker_color("#fab32faa")
-            .set_marker_line_color("black")
-            .set_marker_line_width(0.5);
-        text.set_color("#cd0000");
-        // iterate in deterministic (sorted) order because containers are HashMaps
+        // draw the search lattice
+        draw_lattice(canvas, layout, &self.xmin, &self.xmax, &self.ndiv, with_ids);
+
+        // draw the items; iterate in deterministic (sorted) order because containers
+        // are HashMaps
         let mut container_keys: Vec<_> = self.containers.keys().copied().collect();
         container_keys.sort();
-        for key in container_keys {
-            let container = &self.containers[&key];
-            let mut item_ids: Vec<_> = container.keys().copied().collect();
+        let mut item_ids_per_container = Vec::with_capacity(container_keys.len());
+        for key in &container_keys {
+            let mut item_ids: Vec<_> = self.containers[key].keys().copied().collect();
             item_ids.sort();
+            item_ids_per_container.push(item_ids);
+        }
+
+        // plotpy uses #fab32faa (with alpha) for the marker fill; figsvg has no alpha
+        // channel, so the opaque #fab32f is used instead
+        const MARKER_RADIUS: f64 = 2.5;
+        let marker_fill = Colour::new(0xfa, 0xb3, 0x2f);
+        let marker_stroke = Stroke {
+            width: 0.5,
+            colour: Colour::BLACK,
+            dash: None,
+        };
+        for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
+            let container = &self.containers[key];
             for id in item_ids {
-                let x = &container[&id];
-                let txt = format!("{}", id);
-                if self.ndim == 2 {
-                    curve.draw(&[x[0]], &[x[1]]);
-                    if with_ids {
-                        text.draw(x[0], x[1], &txt);
-                    }
-                } else {
-                    curve.draw_3d(&[x[0]], &[x[1]], &[x[2]]);
-                    if with_ids {
-                        text.draw_3d(x[0], x[1], x[2], &txt);
-                    }
+                let x = &container[id];
+                canvas.circle(
+                    layout.map([x[0], x[1]]),
+                    MARKER_RADIUS,
+                    &marker_stroke,
+                    Some(marker_fill),
+                );
+            }
+        }
+
+        // draw the item ids
+        if with_ids {
+            let colour = Colour::new(0xcd, 0x00, 0x00);
+            for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
+                let container = &self.containers[key];
+                for id in item_ids {
+                    let x = &container[id];
+                    let label = format!("{id}");
+                    canvas.text(&label, layout.map([x[0], x[1]]), 8.0, Anchor::MiddleBaseline, colour);
                 }
             }
         }
-        plot.add(&curve).add(&text);
         Ok(())
     }
 
@@ -858,12 +876,9 @@ impl fmt::Display for GridSearch {
 #[cfg(test)]
 mod tests {
     use super::{any_x, GridSearch, GS_DEFAULT_TOLERANCE};
-    use plotpy::Plot;
+    use crate::mesh::{Canvas, Layout};
     use russell_lab::math::{SQRT_2, SQRT_3};
     use russell_lab::{approx_eq, array_approx_eq};
-
-    #[allow(unused_imports)]
-    use plotpy::{Canvas, Curve, RayEndpoint, Surface};
 
     const NOISE: f64 = 1.23456e-5;
     const CIRCLE: ([f64; 2], f64) = ([-0.2, 1.8], 0.45); // [xc,yc],radius
@@ -1050,9 +1065,14 @@ mod tests {
     fn draw_works_2d() {
         let mut grid = sample_grid_2d();
         add_sample_points_to_grid_2d(&mut grid);
-        let mut plot = Plot::new();
-        grid.draw(&mut plot, true).unwrap();
-        grid.draw(&mut plot, false).unwrap();
+        let layout = Layout::new(
+            (800.0, 600.0),
+            (grid.xmin[0], grid.xmax[0], grid.xmin[1], grid.xmax[1]),
+            false,
+        );
+        let mut canvas = Canvas::new(800.0, 600.0);
+        grid.draw(&mut canvas, &layout, true).unwrap();
+        grid.draw(&mut canvas, &layout, false).unwrap();
 
         // DO NOT DELETE THE CODE BELOW (to generate figure)
         /*
@@ -1097,9 +1117,15 @@ mod tests {
     fn draw_works_3d() {
         let mut grid = sample_grid_3d();
         add_sample_points_to_grid_3d(&mut grid);
-        let mut plot = Plot::new();
-        grid.draw(&mut plot, true).unwrap();
-        grid.draw(&mut plot, false).unwrap();
+        let layout = Layout::new(
+            (800.0, 600.0),
+            (grid.xmin[0], grid.xmax[0], grid.xmin[1], grid.xmax[1]),
+            false,
+        );
+        let mut canvas = Canvas::new(800.0, 600.0);
+        let error = "3D drawing is not available on the figsvg path until Phase 2C";
+        assert_eq!(grid.draw(&mut canvas, &layout, true).err(), Some(error));
+        assert_eq!(grid.draw(&mut canvas, &layout, false).err(), Some(error));
 
         // DO NOT DELETE THE CODE BELOW (to generate figure)
         /*
@@ -1127,6 +1153,35 @@ mod tests {
                 .unwrap();
         }
         */
+    }
+
+    #[test]
+    fn draw_works_on_the_figsvg_canvas() {
+        let mut grid = sample_grid_2d();
+        add_sample_points_to_grid_2d(&mut grid);
+        let layout = Layout::new(
+            (800.0, 600.0),
+            (grid.xmin[0], grid.xmax[0], grid.xmin[1], grid.xmax[1]),
+            false,
+        );
+        let mut canvas = Canvas::new(800.0, 600.0);
+        grid.draw(&mut canvas, &layout, true).unwrap();
+
+        let path = std::env::temp_dir().join(format!("gemlab_grid_search_draw_{}.svg", std::process::id()));
+        canvas.save(&path).map_err(|_| "cannot save SVG file").unwrap();
+        let svg = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        // search lattice and its grey cell labels
+        assert!(svg.contains("<line"));
+        assert!(svg.contains("stroke=\"#427ce5\""));
+        assert!(svg.contains("fill=\"#5d5d5d\""));
+
+        // item markers and ids
+        assert!(svg.contains("<circle"));
+        assert!(svg.contains("fill=\"#fab32f\""));
+        assert!(svg.contains("fill=\"#cd0000\""));
+        assert!(svg.contains(">100</text>"));
     }
 
     #[test]

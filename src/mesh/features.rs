@@ -1137,9 +1137,9 @@ impl<'a> Features<'a> {
 mod tests {
     use super::{Edge, Edges, Face, Faces, Features};
     use crate::mesh::{At, Draw, Mesh, Samples};
+    use crate::mesh::{Canvas, Layout};
     use crate::shapes::GeoKind;
     use crate::util::any_x;
-    use plotpy::Plot;
     use russell_lab::math::{PI, SQRT_2};
 
     const SAVE_FIGURE: bool = false;
@@ -1263,10 +1263,12 @@ mod tests {
              ndiv = [100, 50]\n"
         );
         if SAVE_FIGURE {
-            let mut plot = Plot::new();
-            feat.grid.draw(&mut plot, false).unwrap();
-            plot.set_equal_axes(true).set_figure_size_points(800.0, 400.0);
-            plot.save("/tmp/gemlab/test_features_grid_two_qua4.svg").unwrap();
+            let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            feat.grid.draw(&mut canvas, &layout, false).unwrap();
+            canvas
+                .save(std::path::Path::new("/tmp/gemlab/test_features_grid_two_qua4.svg"))
+                .unwrap();
         }
     }
 

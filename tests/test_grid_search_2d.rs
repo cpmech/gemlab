@@ -1,7 +1,7 @@
 use gemlab::geometry::{Circle2d, Point2d};
+use gemlab::mesh::{Canvas, Layout};
 use gemlab::util::{any_x, GridSearch};
 use gemlab::StrError;
-use plotpy::Plot;
 use russell_lab::math::PI;
 
 #[test]
@@ -53,12 +53,12 @@ fn test_grid_search_2d() -> Result<(), StrError> {
 
     // draw grid
     if false {
-        let mut plot = Plot::new();
-        grid.draw(&mut plot, false)?;
-        plot.set_equal_axes(true)
-            .set_xrange(-0.2, 1.2)
-            .set_figure_size_points(400.0, 800.0)
-            .save("/tmp/gemlab/test_grid_search_2d.svg")?;
+        let layout = Layout::new((800.0, 600.0), (-0.1, 1.1, -0.1, 2.1), false);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        grid.draw(&mut canvas, &layout, false)?;
+        canvas
+            .save(std::path::Path::new("/tmp/gemlab/test_grid_search_2d.svg"))
+            .map_err(|_| "cannot save SVG file")?;
     }
 
     // search points on bot circle
