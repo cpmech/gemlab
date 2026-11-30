@@ -366,9 +366,6 @@ pub use qua8::*;
 pub use qua9::*;
 pub use scratchpad::*;
 pub use scratchpad_calc_jacobian::*;
-
-pub(crate) use scratchpad_draw_shape::draw_shape_2d;
-
 pub use tet10::*;
 pub use tet20::*;
 pub use tet4::*;

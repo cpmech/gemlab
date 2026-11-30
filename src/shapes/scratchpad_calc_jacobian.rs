@@ -317,7 +317,5 @@ mod tests {
         pad.set_xx(2, 2, 1.0);
         let norm_jac_vec = pad.calc_jacobian(&[0.0, 0.0]).unwrap();
         assert_eq!(norm_jac_vec, DET_JAC_NOT_AVAILABLE);
-        // pad.draw_shape_simple("/tmp/gemlab/test_jacobian_tri3_in_3d.svg")
-        //     .unwrap();
     }
 }

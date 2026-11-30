@@ -59,12 +59,10 @@ where
 mod tests {
     use super::scalar_field;
     use crate::integ::Gauss;
+    use crate::mesh::{Canvas, Colour, Layout};
     use crate::recovery;
     use crate::shapes::{GeoKind, Scratchpad};
     use russell_lab::approx_eq;
-
-    #[allow(unused_imports)]
-    use plotpy::Plot;
 
     #[test]
     fn scalar_fields_over_rotated_square() {
@@ -187,11 +185,14 @@ mod tests {
         pad.set_xx(7, 2, 1.0);
 
         if false {
-            let mut plot = Plot::new();
-            pad.draw_shape(&mut plot, "", true, true).unwrap();
-            plot.set_equal_axes(true)
-                .set_figure_size_points(400.0, 400.0)
-                .save("/tmp/gemlab/test_scalar_fields_over_slanted_hex8.svg")
+            // 3D shapes are not drawn on the figsvg path until Phase 2C
+            let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            pad.draw_shape(&mut canvas, &layout, Colour::BLACK, true);
+            canvas
+                .save(std::path::Path::new(
+                    "/tmp/gemlab/test_scalar_fields_over_slanted_hex8.svg",
+                ))
                 .unwrap();
         }
 

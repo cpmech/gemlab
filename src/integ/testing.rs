@@ -152,57 +152,49 @@ pub mod aux {
 #[cfg(test)]
 mod tests {
     use super::aux;
-    use plotpy::Plot;
+    use crate::mesh::{Canvas, Colour, Layout};
 
     #[test]
     fn gen_pad_functions_figs() {
         let pad = aux::gen_pad_lin2(1.0);
         if false {
-            let mut plot = Plot::new();
-            pad.draw_shape(&mut plot, "blue", true, true).unwrap();
-            plot.set_equal_axes(true)
-                .grid_and_labels("x", "y")
-                .save("/tmp/gemlab/test_gen_pad_functions_lin2.svg")
-                .unwrap();
+            let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true);
+            canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_lin2.svg")).unwrap();
         }
 
         let pad = aux::gen_pad_tri3();
         if false {
-            let mut plot = Plot::new();
-            pad.draw_shape(&mut plot, "blue", true, true).unwrap();
-            plot.set_equal_axes(true)
-                .grid_and_labels("x", "y")
-                .save("/tmp/gemlab/test_gen_pad_functions_tri3.svg")
-                .unwrap();
+            let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true);
+            canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_tri3.svg")).unwrap();
         }
 
         let pad = aux::gen_pad_qua4(2.0, 1.0, 2.0, 1.5);
         if false {
-            let mut plot = Plot::new();
-            pad.draw_shape(&mut plot, "blue", true, true).unwrap();
-            plot.set_equal_axes(true)
-                .grid_and_labels("x", "y")
-                .save("/tmp/gemlab/test_gen_pad_functions_qua4.svg")
-                .unwrap();
+            let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true);
+            canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_qua4.svg")).unwrap();
         }
 
         let pad = aux::gen_pad_qua8(2.0, 1.0, 2.0, 1.5);
         if false {
-            let mut plot = Plot::new();
-            pad.draw_shape(&mut plot, "blue", true, true).unwrap();
-            plot.set_equal_axes(true)
-                .grid_and_labels("x", "y")
-                .save("/tmp/gemlab/test_gen_pad_functions_qua8.svg")
-                .unwrap();
+            let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true);
+            canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_qua8.svg")).unwrap();
         }
 
         let pad = aux::gen_pad_tet4();
         if false {
-            let mut plot = Plot::new();
-            pad.draw_shape(&mut plot, "blue", true, true).unwrap();
-            plot.set_equal_axes(true)
-                .save("/tmp/gemlab/test_gen_pad_functions_tet4.svg")
-                .unwrap();
+            // 3D shapes are not drawn on the figsvg path until Phase 2C
+            let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true);
+            canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_tet4.svg")).unwrap();
         }
     }
 }

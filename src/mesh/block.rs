@@ -2,7 +2,7 @@ use super::{Cell, Mesh, Point};
 use crate::mesh::draw::canvas2d::parse_colour;
 use crate::mesh::draw::{Canvas, Layout, Stroke};
 use crate::mesh::PointId;
-use crate::shapes::{draw_shape_2d, GeoClass, GeoKind, Scratchpad, HEX_EDGE_TO_FACE};
+use crate::shapes::{GeoClass, GeoKind, Scratchpad, HEX_EDGE_TO_FACE};
 use crate::util::{AsArray2D, GridSearch};
 use crate::StrError;
 use russell_lab::math::PI;
@@ -385,7 +385,7 @@ impl Block {
                 }
             }
         }
-        draw_shape_2d(&self.pad, canvas, layout, parse_colour("#046002"), with_ids);
+        self.pad.draw_shape(canvas, layout, parse_colour("#046002"), with_ids);
         Ok(())
     }
 

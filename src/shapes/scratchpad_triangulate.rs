@@ -59,6 +59,7 @@ impl Scratchpad {
 #[cfg(test)]
 mod tests {
     use crate::geometry::{Point2d, Triangle2d};
+    use crate::mesh::{Canvas as FigCanvas, Colour, Layout, Stroke};
     use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::{GeoClass, GeoKind};
     use plotpy::{Canvas, Plot};
@@ -127,15 +128,15 @@ mod tests {
                     }
                 }
                 if SAVE_FIGURE {
-                    let mut canvas = Canvas::new();
-                    canvas.draw_triangles(&xx, &yy, &triangles);
-                    let mut plot = Plot::new();
-                    pad.draw_shape(&mut plot, "", true, false).unwrap();
-                    plot.add(&canvas);
-                    plot.set_figure_size_points(600.0, 600.0)
-                        .set_equal_axes(true)
-                        .save(format!("/tmp/gemlab/test_pad_triangulation_works_{}.svg", kind.to_string()).as_str())
-                        .unwrap();
+                    let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
+                    let mut canvas = FigCanvas::new(800.0, 600.0);
+                    for t in &triangles {
+                        let points: Vec<_> = t.iter().map(|&m| layout.map([xx[m], yy[m]])).collect();
+                        canvas.polygon(&points, &Stroke::hairline(), None);
+                    }
+                    pad.draw_shape(&mut canvas, &layout, Colour::BLACK, true);
+                    let filename = format!("/tmp/gemlab/test_pad_triangulation_works_{}.svg", kind.to_string());
+                    canvas.save(std::path::Path::new(&filename)).unwrap();
                 }
             }
         }
@@ -174,7 +175,7 @@ mod tests {
                     let mut canvas = Canvas::new();
                     canvas.draw_triangles_3d(&xx, &yy, &zz, &triangles);
                     let mut plot = Plot::new();
-                    pad.draw_shape(&mut plot, "", true, false).unwrap();
+                    // the shape edges are not available on the figsvg path until Phase 2C
                     plot.add(&canvas);
                     plot.set_figure_size_points(600.0, 600.0)
                         .set_equal_axes(true)
