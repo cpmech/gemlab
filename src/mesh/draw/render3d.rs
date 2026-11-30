@@ -2095,6 +2095,64 @@ mod tests {
         let mut camera = iso_camera();
         assert!(render_mesh_3d(&collinear, &mut Canvas::new(100.0, 100.0), &mut camera, &options()).is_err());
 
+        // a flat shell viewed exactly edge-on collapses to a line
+        let flat = mesh(
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            &[(GeoKind::Tri3, vec![0, 1, 2])],
+        );
+        let mut camera = Camera3D::new(0.0, 0.0);
+        assert_eq!(
+            render_mesh_3d(&flat, &mut Canvas::new(100.0, 100.0), &mut camera, &options()).err(),
+            Some("the mesh is degenerate in this view (every face collapses)")
+        );
+
+        // malformed meshes
+        let missing = Mesh {
+            ndim: 3,
+            points: vec![point(0, [0.0, 0.0, 0.0])],
+            cells: vec![Cell {
+                id: 0,
+                marker: 0,
+                kind: GeoKind::Tet4,
+                points: vec![0, 1, 2, 3],
+            }],
+            marked_edges: Vec::new(),
+            marked_faces: Vec::new(),
+        };
+        let mut camera = iso_camera();
+        assert_eq!(
+            render_mesh_3d(&missing, &mut Canvas::new(100.0, 100.0), &mut camera, &options()).err(),
+            Some("the mesh references a node outside its point list")
+        );
+
+        let no_nodes = Mesh {
+            ndim: 3,
+            points: vec![point(0, [0.0, 0.0, 0.0])],
+            cells: vec![Cell {
+                id: 0,
+                marker: 0,
+                kind: GeoKind::Lin2,
+                points: Vec::new(),
+            }],
+            marked_edges: Vec::new(),
+            marked_faces: Vec::new(),
+        };
+        let mut camera = iso_camera();
+        assert_eq!(
+            render_mesh_3d(&no_nodes, &mut Canvas::new(100.0, 100.0), &mut camera, &options()).err(),
+            Some("the mesh has no referenced nodes")
+        );
+
+        let bad_coord = mesh(
+            &[[f64::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            &[(GeoKind::Tet4, vec![0, 1, 2, 3])],
+        );
+        let mut camera = iso_camera();
+        assert_eq!(
+            render_mesh_3d(&bad_coord, &mut Canvas::new(100.0, 100.0), &mut camera, &options()).err(),
+            Some("the mesh has a non-finite node coordinate")
+        );
+
         let cube = unit_cube();
         for cutaway in [
             Some([0.0, 0.0, 0.0, 1.0]),
@@ -2154,5 +2212,100 @@ mod tests {
         assert!(svg.contains(">-200</text>"), "the face marker is missing");
         assert!(svg.contains(&format!("stroke=\"{}\"", NORMAL_INK.to_hex())));
         assert!(svg.contains(&format!("stroke=\"{}\"", BOUNDARY_INK.to_hex())));
+    }
+
+    #[test]
+    fn the_markers_of_a_cut_view_skip_the_removed_side() {
+        // keep x <= 0.5: points 0, 3, 4, 7 survive
+        let mut mesh = unit_cube();
+        mesh.marked_faces.push((-300, 0, 4, 7, 3));
+        mesh.marked_faces.push((-400, 1, 2, 6, 5));
+        let mut opts = options();
+        opts.cutaway = Some([1.0, 0.0, 0.0, 0.5]);
+        opts.layers = Layers3D {
+            point_dots: true,
+            point_ids: true,
+            cell_ids: true,
+            cell_marker: true,
+            face_markers: true,
+            boundary_edges: true,
+            ..Layers3D::default()
+        };
+        let (svg, _) = render(&mesh, &opts);
+        assert_eq!(svg.matches("<circle").count(), 4);
+        for id in [0, 3, 4, 7] {
+            assert!(svg.contains(&format!(">{id}</text>")), "the kept point {id} is missing");
+        }
+        for id in [1, 2, 5, 6] {
+            assert!(
+                !svg.contains(&format!(">{id}</text>")),
+                "the removed point {id} is drawn"
+            );
+        }
+        assert!(svg.contains(">-300</text>"), "the kept face marker is missing");
+        assert!(!svg.contains(">-400</text>"), "the removed face marker is drawn");
+        assert!(svg.contains(">0(0)</text>"), "the cell id is missing");
+    }
+
+    /// Two `Hex8` cells stacked along `z`, sharing the `z = 1` face.
+    fn two_hex_cubes_stacked() -> Mesh {
+        let mut points = CUBE.to_vec();
+        points.extend_from_slice(&[[0.0, 0.0, 2.0], [1.0, 0.0, 2.0], [1.0, 1.0, 2.0], [0.0, 1.0, 2.0]]);
+        mesh(
+            &points,
+            &[
+                (GeoKind::Hex8, vec![0, 1, 2, 3, 4, 5, 6, 7]),
+                (GeoKind::Hex8, vec![4, 5, 6, 7, 8, 9, 10, 11]),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_cut_along_a_cell_interface_paints_the_section() {
+        let mesh = two_hex_cubes_stacked();
+        let mut opts = options();
+        opts.cutaway = Some([0.0, 0.0, 1.0, 1.0]);
+        opts.style = Style3D::Shaded;
+        let prepared = {
+            let mut camera = iso_camera();
+            prepare_scene(&mesh, &mut camera, &opts).unwrap()
+        };
+        let scene = &prepared.scene;
+        // the bottom cell keeps its five faces; the interface is the section
+        assert_eq!(scene.exterior.len(), 5);
+        assert_eq!(scene.cut_faces.len(), 1);
+        assert_eq!(scene.cut_faces[0].polygon.len(), 4);
+        assert_eq!(scene.cut_lines.len(), 4);
+
+        let light = normalize(LIGHT_DIRECTION).unwrap();
+        let warm = shade_face(true, [0.0, 0.0, 1.0], light);
+        let (svg, _) = render(&mesh, &opts);
+        assert_eq!(svg.matches("<polygon").count(), 6);
+        assert!(svg.contains(&format!("fill=\"{}\"", warm.to_hex())));
+    }
+
+    #[test]
+    fn a_corner_cut_inserts_clipped_vertices() {
+        let mesh = unit_cube();
+        let mut opts = options();
+        opts.cutaway = Some([1.0, 1.0, 1.0, 0.9]);
+        let prepared = {
+            let mut camera = iso_camera();
+            prepare_scene(&mesh, &mut camera, &opts).unwrap()
+        };
+        let scene = &prepared.scene;
+        // four corners are removed, so the cross-section is a hexagon
+        assert_eq!(scene.cut_faces.len(), 1);
+        assert_eq!(scene.cut_faces[0].polygon.len(), 6);
+        // the three faces with one kept corner clip to pentagons and the other
+        // three to triangles
+        let pentagons = scene.exterior.iter().filter(|face| face.polygon.len() == 5).count();
+        let triangles = scene.exterior.iter().filter(|face| face.polygon.len() == 3).count();
+        assert_eq!(pentagons, 3);
+        assert_eq!(triangles, 3);
+        // the clipped outline keeps a polyline for every surviving corner edge
+        for face in &scene.exterior {
+            assert!(!face.outline.is_empty());
+        }
     }
 }
