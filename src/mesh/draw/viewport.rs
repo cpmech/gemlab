@@ -1,5 +1,12 @@
 //! Maps model coordinates to page pixels for the 2D SVG renderer.
 //!
+//! Ported from `pedroso_mesher`'s `core/io/svg.rs`, released under the MIT
+//! license: the model window is fitted into the canvas with a fixed margin and a
+//! uniform scale (or one scale per axis), and page `y` grows downward. The tick
+//! selection (`nice_step`, `nice_ticks`) and the inset rectangle
+//! ([Layout::in_rect]) are gemlab's additions for the diagnostic frame and the
+//! zoom inset.
+//!
 //! The model window is the explicit `range_2d` when one is set; otherwise it is
 //! the mesh bounding box grown by `m_range` of each extent on both sides. The
 //! window is fitted into the canvas with an 8 px margin. Page `y` grows

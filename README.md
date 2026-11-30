@@ -15,6 +15,7 @@
 - [Examples](#examples)
   - [MSH file format](#msh-file-format)
   - [Numerical integration](#numerical-integration)
+  - [Drawing](#drawing)
 - [Comparing figures](#comparing-figures)
   - [Usage](#usage)
 - [Roadmap](#roadmap)
@@ -203,6 +204,53 @@ fn main() -> Result<(), StrError> {
 }
 ```
 
+### Drawing
+
+Meshes are drawn to SVG with [`figsvg`](https://docs.rs/figsvg): `Draw::new()`
+collects the options and `all(&mesh, path)` writes the file. A 2D mesh is mapped
+through a `Layout`, which places model coordinates on the page, and a 3D mesh
+through the orthographic `Camera3D`. `Style2D::{Book, Diagnostic}` and
+`Style3D::{Book, Shaded}` select the look, `set_annotation` and
+`set_annotation_3d` add custom content in model coordinates, and `set_cutaway`
+slices a 3D model with a half-space.
+
+```rust
+use gemlab::mesh::{Draw, Samples, Style2D};
+use gemlab::StrError;
+
+fn main() -> Result<(), StrError> {
+    let mesh = Samples::two_qua4();
+    let path = std::env::temp_dir().join("gemlab_readme_2d.svg");
+
+    let mut draw = Draw::new();
+    draw.set_style_2d(Style2D::Diagnostic)
+        .show_cell_ids(true)
+        .all(&mesh, &path)?;
+    Ok(())
+}
+```
+
+```rust
+use gemlab::mesh::{Camera3D, Colour, Draw, Samples, Stroke, Style3D};
+use gemlab::StrError;
+
+fn main() -> Result<(), StrError> {
+    let mesh = Samples::two_hex8();
+    let path = std::env::temp_dir().join("gemlab_readme_3d.svg");
+
+    let mut draw = Draw::new();
+    draw.set_style_3d(Style3D::Shaded)
+        .set_camera(Camera3D::ISO_PITCH_DEG, Camera3D::ISO_YAW_DEG)
+        .set_cutaway(Some([0.0, 0.0, 1.0, 1.5]))
+        .set_annotation_3d(|canvas, camera| {
+            let at = camera.map([1.0, 1.0, 1.0]);
+            canvas.circle(at, 4.0, &Stroke::hairline(), Some(Colour::new(0xff, 0x00, 0x00)));
+        })
+        .all(&mesh, &path)?;
+    Ok(())
+}
+```
+
 
 
 ## Comparing figures
@@ -216,13 +264,13 @@ It offers two comparison modes:
 
 1. **Text mode** (default) — normalises both SVGs before comparing: it removes the
    `<!DOCTYPE>`, XML comments, and the `<metadata>` block (which holds a timestamp
-   and the Matplotlib version), and rounds floating-point numbers (`--decimals`).
-   This catches real content differences while ignoring Matplotlib noise.
+   and the name of the producer), and rounds floating-point numbers (`--decimals`).
+   This catches real content differences while ignoring formatting noise.
 2. **Raster mode** (`--raster`) — rasterises both SVGs to PNG at the same pixel
    width (using `rsvg-convert`, `inkscape`, or ImageMagick, whichever is
    installed) and compares pixels. It reports the mean absolute error, the
    percentage of differing pixels, and the maximum delta; this is tolerant to
-   Matplotlib-version and anti-aliasing differences.
+   renderer and anti-aliasing differences.
 
 Both modes are selected with `--pattern` and can emit a machine-readable summary
 with `--json`. In raster mode, `--diff-image DIR` additionally writes a red
@@ -239,7 +287,7 @@ is missing, which makes the tool suitable for CI.
 # show a unified diff for the figures that differ
 ./zscripts/compare-figures.py --pattern 'test_draw_*.svg' --diff
 
-# pixel compare (tolerant to Matplotlib version differences), writing diff images
+# pixel compare (tolerant to renderer differences), writing diff images
 ./zscripts/compare-figures.py --pattern 'test_draw_*.svg' --raster \
     --pixel-tol 24 --max-diff-pct 1.0 --diff-image /tmp/gemlab/diffs
 

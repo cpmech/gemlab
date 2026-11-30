@@ -27,7 +27,7 @@ impl Scratchpad {
     ///
     /// # Notes
     ///
-    /// - The edges are sampled at [N_SAMPLES] points, so nonlinear shapes are curved.
+    /// - The edges are sampled at `N_SAMPLES` points, so nonlinear shapes are curved.
     /// - 3D shapes must be drawn with [Scratchpad::draw_shape_3d]; this method returns an
     ///   error for them.
     /// - All coordinates must be set (see [Scratchpad::ok_xxt]); otherwise an error is
@@ -90,7 +90,7 @@ impl Scratchpad {
     ///
     /// # Notes
     ///
-    /// - The edges are sampled at [N_SAMPLES] points, so nonlinear shapes are curved.
+    /// - The edges are sampled at `N_SAMPLES` points, so nonlinear shapes are curved.
     /// - The camera must be fitted to the shape (see [Scratchpad::draw_shape_simple] for
     ///   a ready-made isometric view).
     /// - All coordinates must be set (see [Scratchpad::ok_xxt]); otherwise an error is
@@ -143,7 +143,7 @@ impl Scratchpad {
     /// Draws shape (simple version)
     ///
     /// The figure is an 800 × 600 canvas fitted to the shape's bounding box grown by
-    /// [SIMPLE_MARGIN] on each side. A 3D shape uses an isometric [Camera3D] fitted to
+    /// `SIMPLE_MARGIN` on each side. A 3D shape uses an isometric [Camera3D] fitted to
     /// the same margin instead of a 2D layout.
     pub fn draw_shape_simple(&self, filename: &str) -> Result<(), StrError> {
         if !self.ok_xxt {

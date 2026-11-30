@@ -1,4 +1,11 @@
 //! Styles and SVG path construction for the 2D renderer.
+//!
+//! Part of the drawing layer that moved to `figsvg` by porting
+//! `pedroso_mesher`'s `core/io/svg.rs` renderer, released under the MIT license.
+//! The ported 3D scene lives in [super::render3d] and [super::camera3d]; this
+//! module holds gemlab's own 2D layers and the curve commands they share with
+//! the 3D renderer, so a curved edge is the exact Bézier of its isoparametric
+//! control nodes (quadratic for `Lin3`, cubic for `Lin4` and `Lin5`).
 
 use super::viewport::{format_tick, nice_step, Layout};
 use crate::mesh::{Features, Mesh};
