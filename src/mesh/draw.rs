@@ -1341,6 +1341,11 @@ impl<'a> Draw<'a> {
     /// 2D meshes render on the figsvg canvas with [Style2D]; 3D meshes render
     /// with the orthographic [Camera3D] and [Style3D] on the same kind of canvas.
     ///
+    /// **Note:** the plotpy layer methods ([cells](Self::cells),
+    /// [point_dots](Self::point_dots), [boundary_faces](Self::boundary_faces), ...)
+    /// fill an internal plot that this method no longer saves; the `show_*` and
+    /// `set_*` options above configure the figsvg renderers.
+    ///
     /// # Input
     ///
     /// * `mesh` -- the mesh to be drawn

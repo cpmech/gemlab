@@ -202,10 +202,21 @@ impl Camera3D {
         };
         let span_u = (u_max - u_min).max(1.0e-12);
         let span_v = (v_max - v_min).max(1.0e-12);
-        let window_u_min = u_min - grow * span_u;
-        let window_v_max = v_max + grow * span_v;
-        let window_span_u = span_u * (1.0 + 2.0 * grow);
-        let window_span_v = span_v * (1.0 + 2.0 * grow);
+        let mut window_u_min = u_min - grow * span_u;
+        let mut window_v_max = v_max + grow * span_v;
+        let mut window_span_u = span_u * (1.0 + 2.0 * grow);
+        let mut window_span_v = span_v * (1.0 + 2.0 * grow);
+        let finite = window_u_min.is_finite()
+            && window_v_max.is_finite()
+            && window_span_u.is_finite()
+            && window_span_v.is_finite();
+        if !finite {
+            // an extreme range multiplier overflows: fall back to the raw extent
+            window_u_min = u_min;
+            window_v_max = v_max;
+            window_span_u = span_u;
+            window_span_v = span_v;
+        }
 
         let width = if width.is_finite() { width.max(1.0) } else { 1.0 };
         let height = if height.is_finite() { height.max(1.0) } else { 1.0 };
@@ -377,6 +388,11 @@ mod tests {
         assert_eq!(camera.pitch_deg(), 0.0);
         camera.fit_to_canvas(&[[f64::NAN, 0.0, 0.0]], 800.0, 600.0, 10.0, false, 0.0);
         let p = camera.map([0.0, 0.0, 0.0]);
+        assert!(p[0].is_finite() && p[1].is_finite());
+
+        // an extreme range multiplier falls back to the raw extent
+        camera.fit_to_canvas(&cube_points(), 800.0, 600.0, 10.0, false, f64::MAX);
+        let p = camera.map([0.5, 0.5, 0.5]);
         assert!(p[0].is_finite() && p[1].is_finite());
     }
 
