@@ -93,6 +93,20 @@ impl Layout {
         Self::new(canvas_size, bounds, unequal_exes)
     }
 
+    /// Creates a layout that fits a model window into a page rectangle.
+    ///
+    /// `rect` is `(x0, y0, width, height)` in page pixels, with `(x0, y0)` the
+    /// top-left corner. The window `(xmin, xmax, ymin, ymax)` is fitted inside the
+    /// rectangle with the usual margin, so the inset can use the same mapping as the
+    /// main drawing.
+    pub fn in_rect(rect: (f64, f64, f64, f64), bounds: (f64, f64, f64, f64), unequal_exes: bool) -> Self {
+        let (x0, y0, width, height) = rect;
+        let mut layout = Self::new((width, height), bounds, unequal_exes);
+        layout.ox += x0;
+        layout.oy += y0;
+        layout
+    }
+
     /// Maps a model point to page pixels.
     pub fn map(&self, p: [f64; 2]) -> [f64; 2] {
         let (xmin, _, _, ymax) = self.bounds;
@@ -295,6 +309,21 @@ mod tests {
         let p = layout.map([1.5, 0.25]);
         close(p[0], 71.0);
         close(p[1], 60.5);
+    }
+
+    #[test]
+    fn inset_layout_is_placed_inside_its_rectangle() {
+        let layout = Layout::in_rect((480.0, 60.0, 240.0, 180.0), (0.0, 1.0, 0.0, 1.0), false);
+        assert_eq!(layout.canvas_size(), (240.0, 180.0));
+        close(layout.scale(), 164.0);
+        let bottom_left = layout.map([0.0, 0.0]);
+        let top_right = layout.map([1.0, 1.0]);
+        close(bottom_left[0], 480.0 + 8.0 + 30.0);
+        close(bottom_left[1], 60.0 + 8.0 + 164.0);
+        close(top_right[0], 480.0 + 8.0 + 30.0 + 164.0);
+        close(top_right[1], 60.0 + 8.0);
+        assert!(bottom_left[0] >= 480.0 && top_right[0] <= 720.0);
+        assert!(top_right[1] >= 60.0 && bottom_left[1] <= 240.0);
     }
 
     #[test]

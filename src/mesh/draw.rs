@@ -5,8 +5,8 @@ pub use canvas2d::Style2D;
 pub use viewport::Layout;
 
 use super::canvas2d::{
-    cell_fill, cell_label, deduplicated_edges, draw_edge, draw_frame, draw_normal_vector, edge_path, lin_cell_stroke,
-    point_dot, point_label, EDGE_MARKER_PX,
+    draw_cell_ids, draw_cells, draw_frame, draw_normal_vector, draw_point_dots, draw_point_ids, parse_colour,
+    EDGE_MARKER_PX,
 };
 use super::{Features, Mesh};
 use crate::mesh::Triangulation;
@@ -182,10 +182,11 @@ pub struct Draw<'a> {
 
     /// Enables zooming a region of the plot (2D meshes only)
     ///
-    /// Holds `((xmin, xmax, ymin, ymax), (u0, u0, w, h))` for the zoomed region; where:
+    /// Holds `((xmin, xmax, ymin, ymax), (u0, v0, w, h))` for the zoomed region; where:
     ///
     /// * `(xmin, xmax, ymin, ymax)` -- the region to be zoomed
-    /// * `(u0, v0, w, h)` -- the position (normalized coordinates) and size (width,height) of the zoomed region
+    /// * `(u0, v0, w, h)` -- the position (normalized coordinates, `(u0, v0)` being the
+    ///   bottom-left corner) and size (width,height) of the zoomed region
     zoom_2d: Option<((f64, f64, f64, f64), (f64, f64, f64, f64))>,
 
     /// Configures some characteristics of the zoom indicator
@@ -661,13 +662,17 @@ impl<'a> Draw<'a> {
 
     /// Enables zooming a region of the plot (2D meshes only)
     ///
-    /// **Note:** The figsvg 2D renderer does not draw the inset yet, so this option
-    /// currently has no effect on 2D output.
+    /// The 2D renderer draws the zoom window as a colored indicator rectangle on the
+    /// main drawing and the same layers (cells, cell ids, point dots, point ids) in an
+    /// inset clipped at its own rectangle. The frame, the edge markers, and the normal
+    /// vectors are not repeated in the inset.
     ///
     /// # Input
     ///
     /// * `xmin, xmax, ymin, ymax` - the region to be zoomed
-    /// * `u0, v0, w, h` - the position (normalized coordinates) and size (width,height) of the zoomed region
+    /// * `u0, v0, w, h` - the position (normalized coordinates) and size (width,height) of the
+    ///   inset, with `(u0, v0)` the **bottom-left** corner: the page rectangle is
+    ///   `x0 = u0·W`, `y0 = H·(1 − v0 − h)`, `width = w·W`, `height = h·H`
     ///
     /// # Examples
     ///
@@ -726,10 +731,14 @@ impl<'a> Draw<'a> {
     ///
     /// Default: `("#f9d835", 1.0, 2.0)`
     ///
+    /// The alpha value belongs to the plotpy 3D path; figsvg's `Colour` has no alpha
+    /// channel, so the 2D renderer strokes the indicator with the RGB channels only
+    /// (at the default alpha of 1.0 nothing is lost, and other values are ignored).
+    ///
     /// # Input
     ///
-    /// * `color` - color of the zoom indicator
-    /// * `alpha` - transparency of the zoom indicator
+    /// * `color` - color of the zoom indicator as `#rrggbb`
+    /// * `alpha` - transparency of the zoom indicator (plotpy only)
     /// * `linewidth` - width of the zoom indicator line
     pub fn zoom_indicator(&mut self, color: &str, alpha: f64, linewidth: f64) -> &mut Self {
         self.zoom_indicator_config = (color.to_string(), alpha, linewidth);
@@ -740,8 +749,8 @@ impl<'a> Draw<'a> {
     ///
     /// Default: `None`
     ///
-    /// **Note:** The figsvg 2D renderer does not draw the inset yet, so this
-    /// callback currently has no effect on 2D output.
+    /// **Note:** This callback belongs to the plotpy 3D path; the figsvg 2D renderer
+    /// draws the inset without it, so it is ignored for 2D output.
     ///
     /// The function is `|inset| {}` where:
     ///
@@ -760,16 +769,9 @@ impl<'a> Draw<'a> {
         if mesh.ndim == 2 {
             self.ensure_canvas_2d(mesh);
             let layout = self.copy_layout_2d();
-            let (radius, stroke, fill) = point_dot(self.style_2d);
+            let style = self.style_2d;
             let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-            for point in &mesh.points {
-                canvas.circle(
-                    layout.map([point.coords[0], point.coords[1]]),
-                    radius,
-                    &stroke,
-                    Some(fill),
-                );
-            }
+            draw_point_dots(mesh, &layout, style, canvas);
             return;
         }
         self.canvas_point_dots.points_3d_begin();
@@ -788,22 +790,10 @@ impl<'a> Draw<'a> {
         if mesh.ndim == 2 {
             self.ensure_canvas_2d(mesh);
             let layout = self.copy_layout_2d();
-            let (size, colour) = point_label(self.style_2d);
+            let style = self.style_2d;
+            let show_marker = self.show_point_marker;
             let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-            for point in &mesh.points {
-                let msg = if point.marker != 0 && self.show_point_marker {
-                    format!("{}({})", point.id, point.marker)
-                } else {
-                    format!("{}", point.id)
-                };
-                canvas.text(
-                    &msg,
-                    layout.map([point.coords[0], point.coords[1]]),
-                    size,
-                    FigAnchor::MiddleBaseline,
-                    colour,
-                );
-            }
+            draw_point_ids(mesh, &layout, style, show_marker, canvas);
             return;
         }
         mesh.points.iter().for_each(|point| {
@@ -821,7 +811,12 @@ impl<'a> Draw<'a> {
     /// Draws cells
     pub fn cells(&mut self, mesh: &Mesh) -> Result<(), StrError> {
         if mesh.ndim == 2 {
-            return self.draw_cells_2d(mesh);
+            self.ensure_canvas_2d(mesh);
+            let layout = self.copy_layout_2d();
+            let style = self.style_2d;
+            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+            draw_cells(mesh, &layout, style, canvas);
+            return Ok(());
         }
 
         // holds the IDs of shell cells
@@ -860,14 +855,18 @@ impl<'a> Draw<'a> {
     ///
     /// **Note:** Cell markers are shown within parentheses.
     pub fn cell_ids(&mut self, mesh: &Mesh) -> Result<(), StrError> {
+        if mesh.ndim == 2 {
+            self.ensure_canvas_2d(mesh);
+            let layout = self.copy_layout_2d();
+            let style = self.style_2d;
+            let show_marker = self.show_cell_marker;
+            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+            draw_cell_ids(mesh, &layout, style, show_marker, canvas);
+            return Ok(());
+        }
+
         // auxiliary
         let mut x = Vector::new(mesh.ndim);
-        let two_d = mesh.ndim == 2;
-        if two_d {
-            self.ensure_canvas_2d(mesh);
-        }
-        let layout = if two_d { Some(self.copy_layout_2d()) } else { None };
-        let (size, colour) = cell_label(self.style_2d);
 
         // loop over all cells
         for cell_id in 0..mesh.cells.len() {
@@ -899,26 +898,10 @@ impl<'a> Draw<'a> {
             } else {
                 format!("{}", cell.id)
             };
-            if two_d {
-                let at = layout
-                    .as_ref()
-                    .expect("the figsvg 2D layout must exist")
-                    .map([x[0], x[1]]);
-                self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist").text(
-                    &msg,
-                    at,
-                    size,
-                    FigAnchor::MiddleBaseline,
-                    colour,
-                );
-            } else {
-                self.canvas_cell_ids.draw_3d(x[0], x[1], x[2], msg.as_str());
-            }
+            self.canvas_cell_ids.draw_3d(x[0], x[1], x[2], msg.as_str());
         }
 
-        if !two_d {
-            self.plot.add(&self.canvas_cell_ids);
-        }
+        self.plot.add(&self.canvas_cell_ids);
         Ok(())
     }
 
@@ -1146,54 +1129,64 @@ impl<'a> Draw<'a> {
             .clone()
     }
 
-    /// Draws the 2D cells with the figsvg renderer
-    fn draw_cells_2d(&mut self, mesh: &Mesh) -> Result<(), StrError> {
-        self.ensure_canvas_2d(mesh);
-        let layout = self.copy_layout_2d();
-        let style = self.style_2d;
-        let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-
-        if let Some(fill) = cell_fill(style) {
-            let stroke = FigStroke {
-                width: 0.0,
-                colour: fill,
-                dash: None,
-            };
-            for cell in &mesh.cells {
-                if cell.kind.ndim() != 2 {
-                    continue;
-                }
-                let mut points = Vec::with_capacity(cell.kind.nedge());
-                for e in 0..cell.kind.nedge() {
-                    let id = cell.points[cell.kind.edge_node_id(e, 0)];
-                    points.push(layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]));
-                }
-                canvas.polygon(&points, &stroke, Some(fill));
-            }
+    /// Returns the layer settings shared by the main drawing and the zoom inset
+    fn layers_2d(&self) -> Layers2D {
+        Layers2D {
+            style: self.style_2d,
+            show_cells: self.show_cells,
+            show_cell_ids: self.show_cell_ids,
+            show_cell_marker: self.show_cell_marker,
+            show_point_dots: self.show_point_dots,
+            show_point_ids: self.show_point_ids,
+            show_point_marker: self.show_point_marker,
         }
+    }
 
-        for edge in deduplicated_edges(mesh) {
-            let points: Vec<[f64; 2]> = edge
-                .points
-                .iter()
-                .map(|&id| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]))
-                .collect();
-            draw_edge(&points, edge.kind, edge.is_boundary(), style, canvas);
-        }
+    /// Draws the zoom indicator on the main drawing and the inset with the zoomed layers
+    ///
+    /// The zoom window maps through the main layout to the indicator rectangle. The
+    /// placement `(u0, v0, w, h)` is normalized on the canvas with `(u0, v0)` the
+    /// bottom-left corner of the inset, so page `y0 = H * (1 - v0 - h)`. The inset
+    /// content is clipped at its own rectangle; the frame, the edge markers, and the
+    /// normal vectors belong to the main drawing only.
+    fn draw_zoom_2d(&self, canvas: &mut FigCanvas, layout: &Layout, mesh: &Mesh) {
+        let Some(((xmin, xmax, ymin, ymax), (u0, v0, w, h))) = self.zoom_2d else {
+            return;
+        };
 
-        let stroke = lin_cell_stroke(style);
-        for cell in &mesh.cells {
-            if cell.kind.ndim() != 1 {
-                continue;
-            }
-            let points: Vec<[f64; 2]> = cell
-                .points
-                .iter()
-                .map(|&id| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]))
-                .collect();
-            edge_path(&points, cell.kind, canvas, &stroke);
-        }
-        Ok(())
+        // indicator rectangle, mapped through the main layout
+        let (colour, _alpha, linewidth) = &self.zoom_indicator_config;
+        let stroke = FigStroke {
+            width: *linewidth,
+            colour: parse_colour(colour),
+            dash: None,
+        };
+        let top_left = layout.map([xmin, ymax]);
+        let bottom_right = layout.map([xmax, ymin]);
+        canvas.rect(
+            top_left[0],
+            top_left[1],
+            bottom_right[0] - top_left[0],
+            bottom_right[1] - top_left[1],
+            &stroke,
+            None,
+        );
+
+        // inset rectangle; (u0, v0) is the bottom-left corner
+        let (page_w, page_h) = layout.canvas_size();
+        let x0 = u0 * page_w;
+        let y0 = page_h * (1.0 - v0 - h);
+        let width = w * page_w;
+        let height = h * page_h;
+
+        // inset content, clipped exactly at the rectangle
+        let clip = canvas.clip_rect(x0, y0, x0 + width, y0 + height);
+        let inset = Layout::in_rect((x0, y0, width, height), (xmin, xmax, ymin, ymax), self.unequal_exes);
+        let layers = self.layers_2d();
+        canvas.group(None, Some(clip), |c| draw_layers_2d(c, &inset, mesh, layers));
+
+        // hairline border, drawn over the clipped content
+        canvas.rect(x0, y0, width, height, &FigStroke::hairline(), None);
     }
 
     /// Configures the plot range (3D)
@@ -1274,38 +1267,32 @@ impl<'a> Draw<'a> {
     {
         if mesh.ndim == 2 {
             self.reset_canvas_2d(mesh);
-            if self.show_cells {
-                self.cells(mesh)?;
-            }
-            if self.show_cell_ids {
-                self.cell_ids(mesh)?;
-            }
-            if self.show_point_dots {
-                self.point_dots(mesh);
-            }
-            if self.show_point_ids {
-                self.point_ids(mesh);
-            }
+            let layout = self.copy_layout_2d();
+            let layers = self.layers_2d();
+            let mut canvas = self.canvas_2d.take().expect("the figsvg 2D canvas must exist");
+            draw_layers_2d(&mut canvas, &layout, mesh, layers);
             if self.show_edge_markers || self.show_normal_vectors {
                 let features = Features::new(mesh, false);
                 if self.show_edge_markers {
-                    self.edge_markers(&features)?;
+                    draw_edge_markers_2d(
+                        &mut canvas,
+                        &layout,
+                        &features,
+                        self.m_normal_vector_marker,
+                        self.tol_edge_marker,
+                    )?;
                 }
                 if self.show_normal_vectors {
-                    self.normal_vectors(&features)?;
+                    draw_normal_vectors_2d(&mut canvas, &layout, &features, self.m_normal_vector)?;
                 }
             }
             if self.style_2d == Style2D::Diagnostic && !self.hide_axes {
-                let layout = self.copy_layout_2d();
-                let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-                draw_frame(&layout, canvas);
+                draw_frame(&layout, &mut canvas);
             }
+            self.draw_zoom_2d(&mut canvas, &layout, mesh);
             if let Some(callback) = self.annotation.as_ref() {
-                let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-                let layout = self.layout_2d.as_ref().expect("the figsvg 2D layout must exist");
-                callback(canvas, layout);
+                callback(&mut canvas, &layout);
             }
-            let canvas = self.canvas_2d.take().expect("the figsvg 2D canvas must exist");
             let path = std::path::Path::new(filepath.as_ref());
             return canvas.save(path).map_err(|_| "cannot save SVG file");
         }
@@ -1409,6 +1396,47 @@ impl<'a> Draw<'a> {
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/// The layer settings shared by the main drawing and the zoom inset
+#[derive(Clone, Copy, Debug)]
+struct Layers2D {
+    /// Style of the 2D renderer
+    style: Style2D,
+
+    /// Draws the cells
+    show_cells: bool,
+
+    /// Draws the cell ids
+    show_cell_ids: bool,
+
+    /// Shows the cell marker within parentheses
+    show_cell_marker: bool,
+
+    /// Draws the point dots
+    show_point_dots: bool,
+
+    /// Draws the point ids
+    show_point_ids: bool,
+
+    /// Shows the point marker within parentheses
+    show_point_marker: bool,
+}
+
+/// Draws the layers shared by the main drawing and the zoom inset
+fn draw_layers_2d(canvas: &mut FigCanvas, layout: &Layout, mesh: &Mesh, layers: Layers2D) {
+    if layers.show_cells {
+        draw_cells(mesh, layout, layers.style, canvas);
+    }
+    if layers.show_cell_ids {
+        draw_cell_ids(mesh, layout, layers.style, layers.show_cell_marker, canvas);
+    }
+    if layers.show_point_dots {
+        draw_point_dots(mesh, layout, layers.style, canvas);
+    }
+    if layers.show_point_ids {
+        draw_point_ids(mesh, layout, layers.style, layers.show_point_marker, canvas);
+    }
+}
 
 /// Returns the length of the diagonal of the features bounding box
 fn bbox_diagonal(features: &Features) -> f64 {
@@ -1779,6 +1807,58 @@ mod tests {
         let svg = render_2d_text(&mut draw, &mesh, "normals_diagnostic");
         assert_eq!(svg.matches("fill=\"#000000\" />").count(), boundary);
         assert_eq!(svg.matches("<polygon").count(), boundary + mesh.cells.len());
+    }
+
+    #[test]
+    fn draw_2d_zoom_draws_a_clipped_inset_and_the_indicator() {
+        // window (0,1) x (0,1) placed at (u0, v0, w, h) = (0.6, 0.6, 0.3, 0.3) on the
+        // 800 x 600 canvas: x0 = 480, y0 = 600 * (1 - 0.6 - 0.3) = 60, 240 x 180
+        let mesh = Samples::two_qua4();
+        let mut draw = Draw::new();
+        draw.show_cell_ids(true)
+            .show_point_dots(true)
+            .show_edge_markers(true)
+            .show_normal_vectors(true)
+            .zoom_indicator("#123456", 1.0, 2.0)
+            .zoom_2d(0.0, 1.0, 0.0, 1.0, 0.6, 0.6, 0.3, 0.3);
+        let svg = render_2d_text(&mut draw, &mesh, "zoom");
+
+        // the indicator rectangle is the window mapped through the main layout
+        let indicator = "<rect x=\"120\" y=\"160\" width=\"280\" height=\"280\" \
+                         stroke=\"#123456\" stroke-width=\"2\"";
+        assert!(
+            svg.contains(indicator),
+            "the zoom indicator rectangle is missing from:\n{}",
+            svg
+        );
+
+        // the inset rectangle is clipped at its own page rectangle
+        let definition = "<clipPath id=\"clip0\"><rect x=\"480\" y=\"60\" width=\"240\" height=\"180\" /></clipPath>";
+        assert!(svg.contains(definition), "the inset clip rectangle is missing");
+        let border = "<rect x=\"480\" y=\"60\" width=\"240\" height=\"180\" \
+                      stroke=\"#000000\" stroke-width=\"0.53\"";
+        assert!(svg.contains(border), "the inset border is missing");
+
+        // the inset holds the cells, ids, and dots, but neither the markers nor the normals
+        let start = svg
+            .find("<g clip-path=\"url(#clip")
+            .expect("the inset clip group is missing");
+        let body = &svg[start..];
+        let end = body.find("</g>").expect("the inset clip group is not closed");
+        let inset = &body[..end];
+        assert!(inset.contains("<path d=\"M "), "the inset cells are missing");
+        assert!(inset.contains("<circle "), "the inset point dots are missing");
+        assert!(inset.contains("</text>"), "the inset ids are missing");
+        assert!(!inset.contains("<polygon"), "the inset repeats the normals");
+        assert!(!inset.contains("rotate("), "the inset repeats the edge markers");
+        assert!(!inset.contains("<rect"), "the inset repeats the frame");
+
+        // disabling the zoom removes both the inset and the indicator
+        draw.disable_zoom_2d();
+        let svg = render_2d_text(&mut draw, &mesh, "zoom_off");
+        assert!(!svg.contains("clip-path"));
+        assert!(!svg.contains("#123456"));
+        assert!(!svg.contains("<defs>"));
     }
 
     #[test]

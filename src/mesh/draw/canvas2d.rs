@@ -217,6 +217,114 @@ pub(crate) const EDGE_MARKER_PX: f64 = 9.0;
 /// Length of a normal-vector arrowhead along its axis, in page pixels.
 pub(crate) const NORMAL_ARROW_PX: f64 = 5.0;
 
+/// Draws the cells: the fill, the deduplicated edges, and the lin cells.
+pub(crate) fn draw_cells(mesh: &Mesh, layout: &Layout, style: Style2D, canvas: &mut Canvas) {
+    if let Some(fill) = cell_fill(style) {
+        let stroke = Stroke {
+            width: 0.0,
+            colour: fill,
+            dash: None,
+        };
+        for cell in &mesh.cells {
+            if cell.kind.ndim() != 2 {
+                continue;
+            }
+            let mut points = Vec::with_capacity(cell.kind.nedge());
+            for e in 0..cell.kind.nedge() {
+                let id = cell.points[cell.kind.edge_node_id(e, 0)];
+                points.push(layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]));
+            }
+            canvas.polygon(&points, &stroke, Some(fill));
+        }
+    }
+
+    for edge in deduplicated_edges(mesh) {
+        let points: Vec<[f64; 2]> = edge
+            .points
+            .iter()
+            .map(|&id| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]))
+            .collect();
+        draw_edge(&points, edge.kind, edge.is_boundary(), style, canvas);
+    }
+
+    let stroke = lin_cell_stroke(style);
+    for cell in &mesh.cells {
+        if cell.kind.ndim() != 1 {
+            continue;
+        }
+        let points: Vec<[f64; 2]> = cell
+            .points
+            .iter()
+            .map(|&id| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]))
+            .collect();
+        edge_path(&points, cell.kind, canvas, &stroke);
+    }
+}
+
+/// Draws the cell ids at the cell centers.
+pub(crate) fn draw_cell_ids(mesh: &Mesh, layout: &Layout, style: Style2D, show_marker: bool, canvas: &mut Canvas) {
+    let (size, colour) = cell_label(style);
+    for cell in &mesh.cells {
+        let mut x = [0.0; 2];
+        if cell.kind == GeoKind::Qua9 || cell.kind == GeoKind::Qua17 {
+            for i in 0..2 {
+                x[i] = (3.0 * mesh.points[cell.points[0]].coords[i] + mesh.points[cell.points[2]].coords[i]) / 4.0;
+            }
+        } else if cell.kind == GeoKind::Tri10 {
+            for i in 0..2 {
+                x[i] = (mesh.points[cell.points[0]].coords[i] + mesh.points[cell.points[9]].coords[i]) / 2.0;
+            }
+        } else {
+            for m in 0..cell.points.len() {
+                for i in 0..2 {
+                    x[i] += mesh.points[cell.points[m]].coords[i];
+                }
+            }
+            for i in 0..2 {
+                x[i] /= cell.points.len() as f64;
+            }
+        }
+        let msg = if show_marker {
+            format!("{}({})", cell.id, cell.marker)
+        } else {
+            format!("{}", cell.id)
+        };
+        canvas.text(&msg, layout.map(x), size, Anchor::MiddleBaseline, colour);
+    }
+}
+
+/// Draws a dot at each point.
+pub(crate) fn draw_point_dots(mesh: &Mesh, layout: &Layout, style: Style2D, canvas: &mut Canvas) {
+    let (radius, stroke, fill) = point_dot(style);
+    for point in &mesh.points {
+        canvas.circle(
+            layout.map([point.coords[0], point.coords[1]]),
+            radius,
+            &stroke,
+            Some(fill),
+        );
+    }
+}
+
+/// Draws the point ids.
+pub(crate) fn draw_point_ids(mesh: &Mesh, layout: &Layout, style: Style2D, show_marker: bool, canvas: &mut Canvas) {
+    let (size, colour) = point_label(style);
+    for point in &mesh.points {
+        let msg = if point.marker != 0 && show_marker {
+            format!("{}({})", point.id, point.marker)
+        } else {
+            format!("{}", point.id)
+        };
+        canvas.text(
+            &msg,
+            layout.map([point.coords[0], point.coords[1]]),
+            size,
+            Anchor::MiddleBaseline,
+            colour,
+        );
+    }
+}
+
 /// Draws a hairline normal-vector shaft from `base` with a small filled arrowhead at `tip`.
 pub(crate) fn draw_normal_vector(canvas: &mut Canvas, base: [f64; 2], tip: [f64; 2]) {
     let (dx, dy) = (tip[0] - base[0], tip[1] - base[1]);
@@ -234,6 +342,20 @@ pub(crate) fn draw_normal_vector(canvas: &mut Canvas, base: [f64; 2], tip: [f64;
     let left = [centre[0] - half * uy, centre[1] + half * ux];
     let right = [centre[0] + half * uy, centre[1] - half * ux];
     canvas.polygon(&[tip, left, right], &Stroke::hairline(), Some(Colour::BLACK));
+}
+
+/// Parses a `#rrggbb` colour, falling back to black for any other spelling.
+///
+/// figsvg colours are opaque RGB triples, so named colours and alpha channels have
+/// no representation on the 2D canvas.
+pub(crate) fn parse_colour(text: &str) -> Colour {
+    let text = text.trim();
+    let hex = text.strip_prefix('#').unwrap_or(text);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Colour::BLACK;
+    }
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
+    Colour::new(channel(0), channel(2), channel(4))
 }
 
 /// Appends the SVG path for a linear or curved edge.
@@ -538,6 +660,15 @@ mod tests {
         let svg = canvas.finish();
         assert!(svg.contains("d=\"M 0 0 L 10 0\""));
         assert!(svg.contains("stroke-width=\"0.53\""));
+    }
+
+    #[test]
+    fn colour_strings_are_parsed_or_fall_back_to_black() {
+        assert_eq!(parse_colour("#f9d835"), Colour::new(0xf9, 0xd8, 0x35));
+        assert_eq!(parse_colour(" #FF0000 "), Colour::new(0xff, 0x00, 0x00));
+        assert_eq!(parse_colour("gold"), Colour::BLACK);
+        assert_eq!(parse_colour("#12345"), Colour::BLACK);
+        assert_eq!(parse_colour("#zzzzzz"), Colour::BLACK);
     }
 
     #[test]
