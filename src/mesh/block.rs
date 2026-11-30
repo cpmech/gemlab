@@ -1,6 +1,6 @@
 use super::{Cell, Mesh, Point};
 use crate::mesh::draw::canvas2d::parse_colour;
-use crate::mesh::draw::{Canvas, Layout, Stroke};
+use crate::mesh::draw::{Camera3D, Canvas, Layout, Stroke};
 use crate::mesh::PointId;
 use crate::shapes::{GeoClass, GeoKind, Scratchpad, HEX_EDGE_TO_FACE};
 use crate::util::{AsArray2D, GridSearch};
@@ -363,11 +363,11 @@ impl Block {
     ///
     /// # Note
     ///
-    /// 3D blocks are not available on the figsvg path until Phase 2C; this method
-    /// returns an error for them.
+    /// 3D blocks must be drawn with [Block::draw_3d]; this method returns an error for
+    /// them.
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout, with_ids: bool) -> Result<(), StrError> {
         if self.ndim == 3 {
-            return Err("3D drawing is not available on the figsvg path until Phase 2C");
+            return Err("3D blocks must be drawn with draw_3d");
         }
         // draw the circle constraints; iterate in deterministic (sorted) order
         // because edge_constraints is a HashMap
@@ -385,8 +385,62 @@ impl Block {
                 }
             }
         }
-        self.pad.draw_shape(canvas, layout, parse_colour("#046002"), with_ids);
+        self.pad.draw_shape(canvas, layout, parse_colour("#046002"), with_ids)?;
         Ok(())
+    }
+
+    /// Draws this block on a 3D canvas
+    ///
+    /// The cylinder constraints are stroked first, and the block's natural edges are drawn
+    /// over them. The camera owns the drawing range and must be fitted to the block.
+    ///
+    /// # Note
+    ///
+    /// 2D blocks must be drawn with [Block::draw]; this method returns an error for them.
+    pub fn draw_3d(&self, canvas: &mut Canvas, camera: &Camera3D, with_ids: bool) -> Result<(), StrError> {
+        if self.ndim != 3 {
+            return Err("draw_3d requires a 3D block");
+        }
+        let (xmin, xmax) = self.pad_limits();
+        let cylinder_stroke = Stroke {
+            width: 7.0,
+            colour: parse_colour("#bfbfbf"),
+            dash: None,
+        };
+
+        // draw the cylinder constraints; iterate in deterministic (sorted) order
+        // because face_constraints is a HashMap
+        let mut keys: Vec<_> = self.face_constraints.keys().copied().collect();
+        keys.sort();
+        for key in keys {
+            let (axis_start, axis_end) = match &self.face_constraints[&key] {
+                Constraint3d::CylinderX(yc, zc, _) => ([xmin[0], *yc, *zc], [xmax[0], *yc, *zc]),
+                Constraint3d::CylinderY(xc, zc, _) => ([*xc, xmin[1], *zc], [*xc, xmax[1], *zc]),
+                Constraint3d::CylinderZ(xc, yc, _) => ([*xc, *yc, xmin[2]], [*xc, *yc, xmax[2]]),
+            };
+            let radius = match &self.face_constraints[&key] {
+                Constraint3d::CylinderX(_, _, r) => *r,
+                Constraint3d::CylinderY(_, _, r) => *r,
+                Constraint3d::CylinderZ(_, _, r) => *r,
+            };
+            draw_cylinder(canvas, camera, axis_start, axis_end, radius, &cylinder_stroke);
+        }
+        self.pad
+            .draw_shape_3d(canvas, camera, parse_colour("#046002"), with_ids)?;
+        Ok(())
+    }
+
+    /// Returns the minimum and maximum coordinates of the block nodes
+    fn pad_limits(&self) -> ([f64; 3], [f64; 3]) {
+        let mut xmin = [f64::MAX; 3];
+        let mut xmax = [f64::MIN; 3];
+        for m in 0..self.pad.geo_nnode() {
+            for i in 0..3 {
+                xmin[i] = f64::min(xmin[i], self.pad.xxt.get(i, m));
+                xmax[i] = f64::max(xmax[i], self.pad.xxt.get(i, m));
+            }
+        }
+        (xmin, xmax)
     }
 
     /// Sets group
@@ -1278,47 +1332,105 @@ impl Block {
     }
 }
 
+/// Draws a wireframe cylinder between two axis points
+///
+/// The two rim circles and four connecting generators are projected through the camera.
+fn draw_cylinder(canvas: &mut Canvas, camera: &Camera3D, a: [f64; 3], b: [f64; 3], radius: f64, stroke: &Stroke) {
+    const NSEG: usize = 48;
+    let axis = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let length = f64::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+    if !length.is_finite() || length <= 0.0 || !radius.is_finite() || radius <= 0.0 {
+        return;
+    }
+    let unit = [axis[0] / length, axis[1] / length, axis[2] / length];
+
+    // two independent directions perpendicular to the axis
+    let helper = if f64::abs(unit[2]) < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let Some(e1) = normalize(cross(unit, helper)) else {
+        return;
+    };
+    let e2 = cross(unit, e1);
+
+    let circle = |centre: [f64; 3]| -> Vec<[f64; 2]> {
+        (0..=NSEG)
+            .map(|k| {
+                let angle = 2.0 * PI * (k as f64) / (NSEG as f64);
+                let (sin, cos) = angle.sin_cos();
+                let point = [
+                    centre[0] + radius * (cos * e1[0] + sin * e2[0]),
+                    centre[1] + radius * (cos * e1[1] + sin * e2[1]),
+                    centre[2] + radius * (cos * e1[2] + sin * e2[2]),
+                ];
+                camera.map(point)
+            })
+            .collect()
+    };
+    canvas.polyline(&circle(a), stroke);
+    canvas.polyline(&circle(b), stroke);
+
+    // join the two rims at the cardinal points
+    for k in 0..4 {
+        let angle = 0.5 * PI * (k as f64);
+        let (sin, cos) = angle.sin_cos();
+        let offset = [
+            radius * (cos * e1[0] + sin * e2[0]),
+            radius * (cos * e1[1] + sin * e2[1]),
+            radius * (cos * e1[2] + sin * e2[2]),
+        ];
+        let p0 = camera.map([a[0] + offset[0], a[1] + offset[1], a[2] + offset[2]]);
+        let p1 = camera.map([b[0] + offset[0], b[1] + offset[1], b[2] + offset[2]]);
+        canvas.line(p0, p1, stroke);
+    }
+}
+
+/// Returns the cross product of two 3D vectors
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// Returns the unit vector along `a`, or `None` for a zero or non-finite vector
+fn normalize(a: [f64; 3]) -> Option<[f64; 3]> {
+    let length = f64::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    if !length.is_finite() || length <= 0.0 {
+        return None;
+    }
+    Some([a[0] / length, a[1] / length, a[2] / length])
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::{ArgsRing, Block, Constraint2d, Constraint3d};
     use crate::geometry::point_point_distance;
-    use crate::mesh::draw::{Canvas, Layout};
+    use crate::mesh::draw::{Camera3D, Canvas, Colour, Layout, Stroke};
     use crate::mesh::{Draw, Mesh, Samples};
     use crate::shapes::GeoKind;
-    use plotpy::{Canvas as PlotCanvas, Plot, Surface};
     use russell_lab::math::{PI, SQRT_2};
     use russell_lab::{approx_eq, array_approx_eq};
 
     const SAVE_FIGURE: bool = false;
 
     fn draw_ring(mesh: &Mesh, args: &ArgsRing, filename: &str) {
-        let mut circle_in = PlotCanvas::new();
-        let mut circle_mid = PlotCanvas::new();
-        let mut circle_out = PlotCanvas::new();
-        circle_in
-            .set_face_color("None")
-            .set_edge_color("#bfbfbfbb")
-            .set_line_width(7.0)
-            .draw_circle(0.0, 0.0, args.rmin);
-        circle_mid
-            .set_face_color("None")
-            .set_edge_color("#bfbfbfbb")
-            .set_line_width(7.0)
-            .draw_circle(0.0, 0.0, (args.rmax + args.rmin) / 2.0);
-        circle_out
-            .set_face_color("None")
-            .set_edge_color("#bfbfbfbb")
-            .set_line_width(7.0)
-            .draw_circle(0.0, 0.0, args.rmax);
+        let stroke = Stroke {
+            width: 7.0,
+            colour: Colour::new(0xbf, 0xbf, 0xbf),
+            dash: None,
+        };
         let mut draw = Draw::new();
-        draw.extra(|plot, before| {
-            if !before {
-                plot.add(&circle_in);
-                plot.add(&circle_mid);
-                plot.add(&circle_out);
-            }
+        draw.set_annotation(|canvas: &mut Canvas, layout: &Layout| {
+            let centre = layout.map([0.0, 0.0]);
+            canvas.circle(centre, args.rmin * layout.scale(), &stroke, None);
+            canvas.circle(centre, 0.5 * (args.rmax + args.rmin) * layout.scale(), &stroke, None);
+            canvas.circle(centre, args.rmax * layout.scale(), &stroke, None);
         })
         .all(mesh, filename)
         .unwrap();
@@ -1329,37 +1441,38 @@ mod tests {
         draw.show_cell_ids(true)
             .show_point_ids(true)
             .show_point_dots(true)
-            .set_size(600.0, 600.0)
-            .get_canvas_point_ids()
-            .set_bbox(false)
-            .set_align_horizontal("left")
-            .set_align_vertical("bottom");
+            .set_size(600.0, 600.0);
         draw.set_annotation(|canvas: &mut Canvas, layout: &Layout| {
             block.draw(canvas, layout, false).unwrap();
         });
         draw.all(&mesh, filename).unwrap();
     }
 
-    /// Draws a 3D mesh with the extra plot content
-    ///
-    /// The block's own outline is not available on the figsvg path until Phase 2C.
-    fn draw_3d(mesh: Mesh, filename: &str, pre: impl Fn(&mut Plot)) {
+    /// Draws a 3D mesh with the extra annotation content
+    fn draw_3d(mesh: Mesh, filename: &str, pre: impl Fn(&mut Canvas, &Camera3D)) {
         let mut draw = Draw::new();
         draw.show_cell_ids(true)
             .show_point_ids(true)
             .show_point_dots(true)
             .set_size(600.0, 600.0)
-            .get_canvas_point_ids()
-            .set_bbox(false)
-            .set_align_horizontal("left")
-            .set_align_vertical("bottom");
-        draw.extra(|plot, before| {
-            if !before {
-                pre(plot);
-            }
-        })
-        .all(&mesh, filename)
-        .unwrap();
+            .set_annotation_3d(pre);
+        draw.all(&mesh, filename).unwrap();
+    }
+
+    fn draw_cylinder_test(
+        canvas: &mut Canvas,
+        camera: &Camera3D,
+        a: [f64; 3],
+        b: [f64; 3],
+        radius: f64,
+        colour: Colour,
+    ) {
+        let stroke = Stroke {
+            width: 1.0,
+            colour,
+            dash: None,
+        };
+        super::draw_cylinder(canvas, camera, a, b, radius, &stroke);
     }
 
     #[test]
@@ -1573,6 +1686,47 @@ mod tests {
         assert!(svg.contains("stroke-width=\"3\""));
         assert!(svg.contains(">0</text>"));
         assert!(svg.contains(">7</text>"));
+    }
+
+    #[test]
+    fn draw_3d_works_on_the_figsvg_canvas() {
+        let mut block = Block::new_cube(2.0);
+        let ct = Constraint3d::CylinderZ(1.0, 1.0, 0.5);
+        block.set_face_constraint(0, Some(ct)).unwrap();
+
+        let points: Vec<[f64; 3]> = (0..block.pad.geo_nnode())
+            .map(|m| {
+                [
+                    block.pad.xxt.get(0, m),
+                    block.pad.xxt.get(1, m),
+                    block.pad.xxt.get(2, m),
+                ]
+            })
+            .collect();
+        let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
+        camera.fit_to_canvas(&points, 800.0, 600.0, 36.0, false, 0.1);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        block.draw_3d(&mut canvas, &camera, true).unwrap();
+        let svg = canvas.finish();
+
+        // projected cylinder constraint
+        assert!(svg.contains("<polyline"));
+        assert!(svg.contains("stroke=\"#bfbfbf\""));
+        assert!(svg.contains("stroke-width=\"7\""));
+
+        // pad edges and node ids
+        assert!(svg.contains("stroke=\"#046002\""));
+        assert!(svg.contains("stroke-width=\"3\""));
+        assert!(svg.contains(">0</text>"));
+        assert!(svg.contains(">19</text>"));
+
+        // the 2D entry point rejects the 3D block
+        let layout = Layout::new((800.0, 600.0), (-0.2, 2.2, -0.2, 2.2), false);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        assert_eq!(
+            block.draw(&mut canvas, &layout, true).err(),
+            Some("3D blocks must be drawn with draw_3d")
+        );
     }
 
     /// Returns a numeric attribute of the first element that has it
@@ -2738,23 +2892,39 @@ mod tests {
             array_approx_eq(&mesh.points[mid].coords, &[xmid, ymid, zmid], 1e-14);
         }
         if SAVE_FIGURE {
-            draw_3d(mesh, "/tmp/gemlab/test_block_constraints_3d.svg", |plot| {
-                let mut surf = Surface::new();
-                const NP: usize = 81;
-                surf.set_surf_color("#ff000020");
-                surf.draw_cylinder(&[cen_minus, 0.0, -half_l], &[cen_minus, 0.0, half_l], r, 5, NP)
-                    .unwrap();
-                surf.set_surf_color("#00ff0020");
-                surf.draw_cylinder(&[cen_plus, 0.0, -half_l], &[cen_plus, 0.0, half_l], r, 5, NP)
-                    .unwrap();
-                surf.set_surf_color("#0000ff20");
-                surf.draw_cylinder(&[0.0, cen_minus, -half_l], &[0.0, cen_minus, half_l], r, 5, NP)
-                    .unwrap();
-                surf.set_surf_color("#ff00ff20");
-                surf.draw_cylinder(&[0.0, cen_plus, -half_l], &[0.0, cen_plus, half_l], r, 5, NP)
-                    .unwrap();
-                plot.add(&surf);
-                plot.set_range_3d(-half_l, half_l, -half_l, half_l, -half_l, half_l);
+            draw_3d(mesh, "/tmp/gemlab/test_block_constraints_3d.svg", |canvas, camera| {
+                draw_cylinder_test(
+                    canvas,
+                    camera,
+                    [cen_minus, 0.0, -half_l],
+                    [cen_minus, 0.0, half_l],
+                    r,
+                    Colour::new(0xff, 0x00, 0x00),
+                );
+                draw_cylinder_test(
+                    canvas,
+                    camera,
+                    [cen_plus, 0.0, -half_l],
+                    [cen_plus, 0.0, half_l],
+                    r,
+                    Colour::new(0x00, 0xff, 0x00),
+                );
+                draw_cylinder_test(
+                    canvas,
+                    camera,
+                    [0.0, cen_minus, -half_l],
+                    [0.0, cen_minus, half_l],
+                    r,
+                    Colour::new(0x00, 0x00, 0xff),
+                );
+                draw_cylinder_test(
+                    canvas,
+                    camera,
+                    [0.0, cen_plus, -half_l],
+                    [0.0, cen_plus, half_l],
+                    r,
+                    Colour::new(0xff, 0x00, 0xff),
+                );
             });
         }
     }
@@ -2836,18 +3006,28 @@ mod tests {
             array_approx_eq(&mesh.points[mid].coords, &[xmid, ymid, zmid], 1e-14);
         }
         if SAVE_FIGURE {
-            draw_3d(mesh, "/tmp/gemlab/test_block_constraints_3d_cylinder_xy.svg", |plot| {
-                let mut surf = Surface::new();
-                const NP: usize = 81;
-                surf.set_surf_color("#ff000020");
-                surf.draw_cylinder(&[-half_l, 0.0, cen_minus], &[half_l, 0.0, cen_minus], r, 5, NP)
-                    .unwrap();
-                surf.set_surf_color("#00ff0020");
-                surf.draw_cylinder(&[0.0, -half_l, cen_plus], &[0.0, half_l, cen_plus], r, 5, NP)
-                    .unwrap();
-                plot.add(&surf);
-                plot.set_range_3d(-half_l, half_l, -half_l, half_l, -half_l, half_l);
-            });
+            draw_3d(
+                mesh,
+                "/tmp/gemlab/test_block_constraints_3d_cylinder_xy.svg",
+                |canvas, camera| {
+                    draw_cylinder_test(
+                        canvas,
+                        camera,
+                        [-half_l, 0.0, cen_minus],
+                        [half_l, 0.0, cen_minus],
+                        r,
+                        Colour::new(0xff, 0x00, 0x00),
+                    );
+                    draw_cylinder_test(
+                        canvas,
+                        camera,
+                        [0.0, -half_l, cen_plus],
+                        [0.0, half_l, cen_plus],
+                        r,
+                        Colour::new(0x00, 0xff, 0x00),
+                    );
+                },
+            );
         }
     }
 
@@ -3033,7 +3213,7 @@ mod tests {
             draw_3d(
                 mesh,
                 "/tmp/gemlab/test_block_constraints_interior_nodes_hex20.svg",
-                |_| {},
+                |_, _| {},
             );
         }
     }

@@ -59,10 +59,9 @@ impl Scratchpad {
 #[cfg(test)]
 mod tests {
     use crate::geometry::{Point2d, Triangle2d};
-    use crate::mesh::{Canvas as FigCanvas, Colour, Layout, Stroke};
+    use crate::mesh::{Camera3D, Canvas as FigCanvas, Colour, Layout, Stroke};
     use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::{GeoClass, GeoKind};
-    use plotpy::{Canvas, Plot};
     use russell_lab::approx_eq;
     use russell_lab::math::PI;
 
@@ -134,7 +133,7 @@ mod tests {
                         let points: Vec<_> = t.iter().map(|&m| layout.map([xx[m], yy[m]])).collect();
                         canvas.polygon(&points, &Stroke::hairline(), None);
                     }
-                    pad.draw_shape(&mut canvas, &layout, Colour::BLACK, true);
+                    pad.draw_shape(&mut canvas, &layout, Colour::BLACK, true).unwrap();
                     let filename = format!("/tmp/gemlab/test_pad_triangulation_works_{}.svg", kind.to_string());
                     canvas.save(std::path::Path::new(&filename)).unwrap();
                 }
@@ -172,15 +171,35 @@ mod tests {
                     assert!(tri.signed_area() > 0.0);
                 }
                 if SAVE_FIGURE {
-                    let mut canvas = Canvas::new();
-                    canvas.draw_triangles_3d(&xx, &yy, &zz, &triangles);
-                    let mut plot = Plot::new();
-                    // the shape edges are not available on the figsvg path until Phase 2C
-                    plot.add(&canvas);
-                    plot.set_figure_size_points(600.0, 600.0)
-                        .set_equal_axes(true)
-                        .save(format!("/tmp/gemlab/test_pad_triangulation_works_2_{}.svg", kind.to_string()).as_str())
-                        .unwrap();
+                    let points: Vec<[f64; 3]> = (0..nnode_total).map(|m| [xx[m], yy[m], zz[m]]).collect();
+                    let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
+                    camera.fit_to_canvas(&points, 600.0, 600.0, 36.0, false, 0.1);
+                    let mut canvas = FigCanvas::new(600.0, 600.0);
+                    let stroke = Stroke {
+                        width: 1.0,
+                        colour: Colour::new(0xfc, 0xb8, 0x27),
+                        dash: None,
+                    };
+                    for t in &triangles {
+                        let points: Vec<_> = t.iter().map(|&m| camera.map([xx[m], yy[m], zz[m]])).collect();
+                        let mut cx = 0.0;
+                        let mut cy = 0.0;
+                        for p in &points {
+                            cx += p[0];
+                            cy += p[1];
+                        }
+                        canvas.polygon(&points, &stroke, Some(Colour::new(0xfe, 0xfd, 0xdc)));
+                        canvas.text(
+                            &format!("{}", t[0]),
+                            [cx / 3.0, cy / 3.0],
+                            8.0,
+                            figsvg::Anchor::MiddleBaseline,
+                            Colour::BLACK,
+                        );
+                    }
+                    pad.draw_shape_3d(&mut canvas, &camera, Colour::BLACK, false).unwrap();
+                    let filename = format!("/tmp/gemlab/test_pad_triangulation_works_2_{}.svg", kind.to_string());
+                    canvas.save(std::path::Path::new(&filename)).unwrap();
                 }
             }
         }

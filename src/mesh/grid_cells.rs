@@ -1,5 +1,5 @@
-use super::draw::canvas2d::{draw_cell_outline, draw_lattice, parse_colour};
-use super::draw::{Canvas, Layout, Stroke};
+use super::draw::canvas2d::{draw_cell_outline, draw_lattice, edge_path, parse_colour};
+use super::draw::{Camera3D, Canvas, Layout, Stroke};
 use super::Mesh;
 use crate::geometry::{in_tetrahedron, in_triangle, tetrahedron_coords, triangle_coords};
 use crate::shapes::GeoKind;
@@ -353,8 +353,8 @@ impl<'a> GridCells<'a> {
     ///
     /// # Note
     ///
-    /// 3D grids are not available on the figsvg path until Phase 2C; nothing is drawn
-    /// for them, because this method has no error channel.
+    /// 3D grids must be drawn with [GridCells::draw_3d]; this method does nothing for
+    /// them, because it has no error channel.
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout, with_ids: bool) {
         if self.mesh.ndim != 2 {
             return;
@@ -412,6 +412,71 @@ impl<'a> GridCells<'a> {
 
         // search lattice
         draw_lattice(canvas, layout, &self.xmin, &self.xmax, &self.ndiv, with_ids);
+    }
+
+    /// Draws the container cells, the large cells, and their ids on a 3D canvas
+    ///
+    /// # Note
+    ///
+    /// 2D grids must be drawn with [GridCells::draw]; this method returns an error for
+    /// them.
+    pub fn draw_3d(&self, canvas: &mut Canvas, camera: &Camera3D, with_ids: bool) -> Result<(), StrError> {
+        if self.mesh.ndim != 3 {
+            return Err("draw_3d requires a 3D mesh");
+        }
+
+        // collect the cells in deterministic (sorted) order because the containers
+        // and the large-cells set are HashMaps/HashSets
+        let mut container_keys: Vec<_> = self.containers.keys().copied().collect();
+        container_keys.sort();
+        let mut container_cells = Vec::new();
+        for key in container_keys {
+            let mut cell_ids: Vec<_> = self.containers[&key].iter().copied().collect();
+            cell_ids.sort();
+            container_cells.extend(cell_ids);
+        }
+        let mut large_cells: Vec<_> = self.large_cells.iter().copied().collect();
+        large_cells.sort();
+
+        // container cells
+        let stroke = Stroke {
+            width: MEDIUM_PX,
+            colour: parse_colour("#fcb827"),
+            dash: None,
+        };
+        let container_fill = parse_colour("#fefddc");
+        for &cell_id in &container_cells {
+            draw_cell_3d(self.mesh, canvas, camera, cell_id, &stroke, Some(container_fill));
+        }
+
+        // large cells
+        let large_fill = parse_colour("#fffca3");
+        for &cell_id in &large_cells {
+            draw_cell_3d(self.mesh, canvas, camera, cell_id, &stroke, Some(large_fill));
+        }
+
+        // cell ids at the cell centers
+        if with_ids {
+            let colour = parse_colour("#f16100");
+            for &cell_id in container_cells.iter().chain(large_cells.iter()) {
+                let Some(cell) = self.mesh.cells.get(cell_id) else {
+                    continue;
+                };
+                let mut centre = [0.0; 3];
+                for &point_id in &cell.points {
+                    for i in 0..3 {
+                        centre[i] += self.mesh.points[point_id].coords[i];
+                    }
+                }
+                let ndiv = cell.points.len() as f64;
+                for i in 0..3 {
+                    centre[i] /= ndiv;
+                }
+                let label = format!("{}", cell.id);
+                canvas.text(&label, camera.map(centre), 8.0, Anchor::MiddleBaseline, colour);
+            }
+        }
+        Ok(())
     }
 
     /// Compute some statistics
@@ -478,12 +543,66 @@ impl<'a> fmt::Display for GridCells<'a> {
     }
 }
 
+/// Draws one cell of a 3D grid: its projected corner fill and its natural edges
+fn draw_cell_3d(
+    mesh: &Mesh,
+    canvas: &mut Canvas,
+    camera: &Camera3D,
+    cell_id: usize,
+    stroke: &Stroke,
+    fill: Option<figsvg::Colour>,
+) {
+    let Some(cell) = mesh.cells.get(cell_id) else {
+        return;
+    };
+    let kind = cell.kind;
+    let map_point = |id: usize| {
+        let x = &mesh.points[id].coords;
+        camera.map([x[0], x[1], x[2]])
+    };
+
+    // fill the corner polygon when the cell has an area
+    if let Some(fill_colour) = fill {
+        if kind.nedge() > 0 {
+            let mut corners = Vec::with_capacity(kind.nedge());
+            for e in 0..kind.nedge() {
+                let id = cell.points[kind.edge_node_id(e, 0)];
+                corners.push(map_point(id));
+            }
+            let fill_stroke = Stroke {
+                width: 0.0,
+                colour: fill_colour,
+                dash: None,
+            };
+            canvas.polygon(&corners, &fill_stroke, Some(fill_colour));
+        }
+    }
+
+    // draw the natural edges
+    if kind.ndim() == 1 {
+        let points: Vec<[f64; 2]> = cell.points.iter().map(|&id| map_point(id)).collect();
+        edge_path(&points, kind, canvas, stroke);
+        return;
+    }
+    let Some(edge_kind) = kind.edge_kind() else {
+        return;
+    };
+    for e in 0..kind.nedge() {
+        let mut points = Vec::with_capacity(kind.edge_nnode());
+        for i in 0..kind.edge_nnode() {
+            let id = cell.points[kind.edge_node_id(e, i)];
+            points.push(map_point(id));
+        }
+        edge_path(&points, edge_kind, canvas, stroke);
+    }
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #[cfg(test)]
 mod tests {
     use super::GridCells;
-    use crate::mesh::draw::{Canvas, Layout};
+    use crate::mesh::draw::{Camera3D, Canvas, Layout};
     use crate::mesh::{Cell, Mesh, Point, Samples, GRID_CELLS_BORDER_TOL, GRID_CELLS_TOLERANCE};
     use crate::shapes::GeoKind;
 
@@ -772,7 +891,7 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
 
         // container and large cell boundaries; a cell shared by several containers
-        // is drawn once per container, matching the plotpy output
+        // is drawn once per container, matching the 2D output
         let occurrences: usize = grid.containers.values().map(|c| c.len()).sum::<usize>() + grid.large_cells.len();
         assert_eq!(svg.matches("<polygon").count(), occurrences);
         assert_eq!(svg.matches("stroke=\"#fcb827\"").count(), 3 * occurrences);
@@ -787,6 +906,37 @@ mod tests {
         assert!(svg.contains("<line"));
         assert!(svg.contains("stroke=\"#427ce5\""));
         assert!(svg.contains("fill=\"#5d5d5d\""));
+    }
+
+    #[test]
+    fn draw_works_3d() {
+        let mesh = Samples::two_hex8();
+        let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        let points: Vec<[f64; 3]> = mesh
+            .points
+            .iter()
+            .map(|p| [p.coords[0], p.coords[1], p.coords[2]])
+            .collect();
+        let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
+        camera.fit_to_canvas(&points, 800.0, 600.0, 36.0, false, 0.1);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        grid.draw_3d(&mut canvas, &camera, true).unwrap();
+        let svg = canvas.finish();
+
+        // projected cell fills and outlines
+        assert!(svg.contains("<polygon"));
+        assert!(svg.contains("fill=\"#fefddc\""));
+        assert!(svg.contains("stroke=\"#fcb827\""));
+
+        // orange cell ids
+        assert!(svg.contains("fill=\"#f16100\""));
+        assert!(svg.contains("</text>"));
+
+        // the 2D entry point rejects the 3D grid
+        let layout = Layout::new((800.0, 600.0), (0.0, 1.0, 0.0, 1.0), false);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        grid.draw(&mut canvas, &layout, true);
+        assert!(!canvas.finish().contains("<line"));
     }
 
     #[test]

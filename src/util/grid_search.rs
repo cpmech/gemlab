@@ -1,6 +1,7 @@
 use super::num_divisions;
 use crate::geometry::{point_circle_distance, point_cylinder_distance, point_line_distance, point_point_distance};
-use crate::mesh::{draw_lattice, Canvas, Colour, Layout, Stroke};
+use crate::mesh::canvas2d::{parse_colour, LATTICE_LINE_COLOUR};
+use crate::mesh::{draw_lattice, Camera3D, Canvas, Colour, Layout, Stroke};
 use crate::StrError;
 use figsvg::Anchor;
 use russell_lab::math::{SQRT_2, SQRT_3};
@@ -613,11 +614,11 @@ impl GridSearch {
     ///
     /// # Note
     ///
-    /// 3D grids are not available on the figsvg path until Phase 2C; this method
-    /// returns an error for them.
+    /// 3D grids must be drawn with [GridSearch::draw_3d]; this method returns an error
+    /// for them.
     pub fn draw(&self, canvas: &mut Canvas, layout: &Layout, with_ids: bool) -> Result<(), StrError> {
         if self.ndim == 3 {
-            return Err("3D drawing is not available on the figsvg path until Phase 2C");
+            return Err("3D grids must be drawn with draw_3d");
         }
 
         // draw the search lattice
@@ -634,8 +635,6 @@ impl GridSearch {
             item_ids_per_container.push(item_ids);
         }
 
-        // plotpy uses #fab32faa (with alpha) for the marker fill; figsvg has no alpha
-        // channel, so the opaque #fab32f is used instead
         const MARKER_RADIUS: f64 = 2.5;
         let marker_fill = Colour::new(0xfa, 0xb3, 0x2f);
         let marker_stroke = Stroke {
@@ -665,6 +664,109 @@ impl GridSearch {
                     let x = &container[id];
                     let label = format!("{id}");
                     canvas.text(&label, layout.map([x[0], x[1]]), 8.0, Anchor::MiddleBaseline, colour);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Draws the search lattice, the items, and their ids
+    ///
+    /// # Note
+    ///
+    /// 2D grids must be drawn with [GridSearch::draw]; this method returns an error for
+    /// them.
+    pub fn draw_3d(&self, canvas: &mut Canvas, camera: &Camera3D, with_ids: bool) -> Result<(), StrError> {
+        if self.ndim != 3 {
+            return Err("draw_3d requires a 3D grid");
+        }
+
+        // draw the search lattice in all three directions
+        let stroke = Stroke {
+            width: figsvg::HAIRLINE_PX,
+            colour: parse_colour(LATTICE_LINE_COLOUR),
+            dash: None,
+        };
+        for i in 0..=self.ndiv[0] {
+            let x = self.xmin[0] + (self.xmax[0] - self.xmin[0]) * (i as f64) / (self.ndiv[0] as f64);
+            for j in 0..=self.ndiv[1] {
+                let y = self.xmin[1] + (self.xmax[1] - self.xmin[1]) * (j as f64) / (self.ndiv[1] as f64);
+                canvas.line(
+                    camera.map([x, y, self.xmin[2]]),
+                    camera.map([x, y, self.xmax[2]]),
+                    &stroke,
+                );
+            }
+        }
+        for j in 0..=self.ndiv[1] {
+            let y = self.xmin[1] + (self.xmax[1] - self.xmin[1]) * (j as f64) / (self.ndiv[1] as f64);
+            for k in 0..=self.ndiv[2] {
+                let z = self.xmin[2] + (self.xmax[2] - self.xmin[2]) * (k as f64) / (self.ndiv[2] as f64);
+                canvas.line(
+                    camera.map([self.xmin[0], y, z]),
+                    camera.map([self.xmax[0], y, z]),
+                    &stroke,
+                );
+            }
+        }
+        for k in 0..=self.ndiv[2] {
+            let z = self.xmin[2] + (self.xmax[2] - self.xmin[2]) * (k as f64) / (self.ndiv[2] as f64);
+            for i in 0..=self.ndiv[0] {
+                let x = self.xmin[0] + (self.xmax[0] - self.xmin[0]) * (i as f64) / (self.ndiv[0] as f64);
+                canvas.line(
+                    camera.map([x, self.xmin[1], z]),
+                    camera.map([x, self.xmax[1], z]),
+                    &stroke,
+                );
+            }
+        }
+
+        // draw the items; iterate in deterministic (sorted) order because containers
+        // are HashMaps
+        let mut container_keys: Vec<_> = self.containers.keys().copied().collect();
+        container_keys.sort();
+        let mut item_ids_per_container = Vec::with_capacity(container_keys.len());
+        for key in &container_keys {
+            let mut item_ids: Vec<_> = self.containers[key].keys().copied().collect();
+            item_ids.sort();
+            item_ids_per_container.push(item_ids);
+        }
+
+        const MARKER_RADIUS: f64 = 2.5;
+        let marker_fill = Colour::new(0xfa, 0xb3, 0x2f);
+        let marker_stroke = Stroke {
+            width: 0.5,
+            colour: Colour::BLACK,
+            dash: None,
+        };
+        for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
+            let container = &self.containers[key];
+            for id in item_ids {
+                let x = &container[id];
+                canvas.circle(
+                    camera.map([x[0], x[1], x[2]]),
+                    MARKER_RADIUS,
+                    &marker_stroke,
+                    Some(marker_fill),
+                );
+            }
+        }
+
+        // draw the item ids
+        if with_ids {
+            let colour = Colour::new(0xcd, 0x00, 0x00);
+            for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
+                let container = &self.containers[key];
+                for id in item_ids {
+                    let x = &container[id];
+                    let label = format!("{id}");
+                    canvas.text(
+                        &label,
+                        camera.map([x[0], x[1], x[2]]),
+                        8.0,
+                        Anchor::MiddleBaseline,
+                        colour,
+                    );
                 }
             }
         }
@@ -876,7 +978,7 @@ impl fmt::Display for GridSearch {
 #[cfg(test)]
 mod tests {
     use super::{any_x, GridSearch, GS_DEFAULT_TOLERANCE};
-    use crate::mesh::{Canvas, Layout};
+    use crate::mesh::{Camera3D, Canvas, Layout};
     use russell_lab::math::{SQRT_2, SQRT_3};
     use russell_lab::{approx_eq, array_approx_eq};
 
@@ -1117,15 +1219,34 @@ mod tests {
     fn draw_works_3d() {
         let mut grid = sample_grid_3d();
         add_sample_points_to_grid_3d(&mut grid);
-        let layout = Layout::new(
-            (800.0, 600.0),
-            (grid.xmin[0], grid.xmax[0], grid.xmin[1], grid.xmax[1]),
-            false,
-        );
+        let points: Vec<[f64; 3]> = {
+            let mut points = POINTS_3D.to_vec();
+            for x in [grid.xmin.as_slice(), grid.xmax.as_slice()] {
+                points.push([x[0], x[1], x[2]]);
+            }
+            points
+        };
+        let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
+        camera.fit_to_canvas(&points, 800.0, 600.0, 36.0, false, 0.1);
         let mut canvas = Canvas::new(800.0, 600.0);
-        let error = "3D drawing is not available on the figsvg path until Phase 2C";
-        assert_eq!(grid.draw(&mut canvas, &layout, true).err(), Some(error));
-        assert_eq!(grid.draw(&mut canvas, &layout, false).err(), Some(error));
+        grid.draw_3d(&mut canvas, &camera, true).unwrap();
+        let svg = canvas.finish();
+
+        // lattice lines and item markers with their ids
+        assert!(svg.contains("<line"));
+        assert!(svg.contains("stroke=\"#427ce5\""));
+        assert!(svg.contains("<circle"));
+        assert!(svg.contains("fill=\"#fab32f\""));
+        assert!(svg.contains("fill=\"#cd0000\""));
+        assert!(svg.contains(">100</text>"));
+
+        // the 2D entry point rejects the 3D grid
+        let layout = Layout::new((800.0, 600.0), (-1.0, 1.0, -1.0, 1.0), false);
+        let mut canvas_2d = Canvas::new(800.0, 600.0);
+        assert_eq!(
+            grid.draw(&mut canvas_2d, &layout, true).err(),
+            Some("3D grids must be drawn with draw_3d")
+        );
 
         // DO NOT DELETE THE CODE BELOW (to generate figure)
         /*
