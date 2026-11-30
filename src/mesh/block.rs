@@ -1,9 +1,10 @@
 use super::{Cell, Mesh, Point};
+use crate::mesh::draw::canvas2d::parse_colour;
+use crate::mesh::draw::{Canvas, Layout, Stroke};
 use crate::mesh::PointId;
-use crate::shapes::{GeoClass, GeoKind, Scratchpad, HEX_EDGE_TO_FACE};
+use crate::shapes::{draw_shape_2d, GeoClass, GeoKind, Scratchpad, HEX_EDGE_TO_FACE};
 use crate::util::{AsArray2D, GridSearch};
 use crate::StrError;
-use plotpy::{Canvas, Plot};
 use russell_lab::math::PI;
 use russell_lab::{sort2, sort4};
 use russell_tensor::Tensor1;
@@ -355,28 +356,37 @@ impl Block {
         ]).unwrap()
     }
 
-    /// Draws this block
-    pub fn draw(&self, plot: &mut Plot, with_ids: bool, set_range: bool) -> Result<(), StrError> {
-        if self.ndim == 2 && !self.edge_constraints.is_empty() {
-            // iterate in deterministic (sorted) order because edge_constraints is a HashMap
-            let mut keys: Vec<_> = self.edge_constraints.keys().copied().collect();
-            keys.sort();
-            for key in keys {
-                let ct = &self.edge_constraints[&key];
-                match ct {
-                    Constraint2d::Circle(xc, yc, r) => {
-                        let mut circle = Canvas::new();
-                        circle
-                            .set_face_color("None")
-                            .set_edge_color("#bfbfbf")
-                            .set_line_width(7.0)
-                            .draw_circle(*xc, *yc, *r);
-                        plot.add(&circle);
-                    }
+    /// Draws this block on a 2D canvas
+    ///
+    /// The circle constraints are stroked first, and the block's natural edges are drawn
+    /// over them. The layout owns the drawing range.
+    ///
+    /// # Note
+    ///
+    /// 3D blocks are not available on the figsvg path until Phase 2C; this method
+    /// returns an error for them.
+    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout, with_ids: bool) -> Result<(), StrError> {
+        if self.ndim == 3 {
+            return Err("3D drawing is not available on the figsvg path until Phase 2C");
+        }
+        // draw the circle constraints; iterate in deterministic (sorted) order
+        // because edge_constraints is a HashMap
+        let mut keys: Vec<_> = self.edge_constraints.keys().copied().collect();
+        keys.sort();
+        let circle_stroke = Stroke {
+            width: 7.0,
+            colour: parse_colour("#bfbfbf"),
+            dash: None,
+        };
+        for key in keys {
+            match &self.edge_constraints[&key] {
+                Constraint2d::Circle(xc, yc, r) => {
+                    canvas.circle(layout.map([*xc, *yc]), r * layout.scale(), &circle_stroke, None);
                 }
             }
         }
-        self.pad.draw_shape(plot, "#046002", with_ids, set_range)
+        draw_shape_2d(&self.pad, canvas, layout, parse_colour("#046002"), with_ids);
+        Ok(())
     }
 
     /// Sets group
@@ -1274,18 +1284,19 @@ impl Block {
 mod tests {
     use super::{ArgsRing, Block, Constraint2d, Constraint3d};
     use crate::geometry::point_point_distance;
+    use crate::mesh::draw::{Canvas, Layout};
     use crate::mesh::{Draw, Mesh, Samples};
     use crate::shapes::GeoKind;
-    use plotpy::{Canvas, Plot, Surface};
+    use plotpy::{Canvas as PlotCanvas, Plot, Surface};
     use russell_lab::math::{PI, SQRT_2};
     use russell_lab::{approx_eq, array_approx_eq};
 
     const SAVE_FIGURE: bool = false;
 
     fn draw_ring(mesh: &Mesh, args: &ArgsRing, filename: &str) {
-        let mut circle_in = Canvas::new();
-        let mut circle_mid = Canvas::new();
-        let mut circle_out = Canvas::new();
+        let mut circle_in = PlotCanvas::new();
+        let mut circle_mid = PlotCanvas::new();
+        let mut circle_out = PlotCanvas::new();
         circle_in
             .set_face_color("None")
             .set_edge_color("#bfbfbfbb")
@@ -1313,7 +1324,26 @@ mod tests {
         .unwrap();
     }
 
-    fn draw(mesh: Mesh, block: &Block, set_range: bool, filename: &str, pre: impl Fn(&mut Plot)) {
+    fn draw(mesh: Mesh, block: &Block, filename: &str) {
+        let mut draw = Draw::new();
+        draw.show_cell_ids(true)
+            .show_point_ids(true)
+            .show_point_dots(true)
+            .set_size(600.0, 600.0)
+            .get_canvas_point_ids()
+            .set_bbox(false)
+            .set_align_horizontal("left")
+            .set_align_vertical("bottom");
+        draw.set_annotation(|canvas: &mut Canvas, layout: &Layout| {
+            block.draw(canvas, layout, false).unwrap();
+        });
+        draw.all(&mesh, filename).unwrap();
+    }
+
+    /// Draws a 3D mesh with the extra plot content
+    ///
+    /// The block's own outline is not available on the figsvg path until Phase 2C.
+    fn draw_3d(mesh: Mesh, filename: &str, pre: impl Fn(&mut Plot)) {
         let mut draw = Draw::new();
         draw.show_cell_ids(true)
             .show_point_ids(true)
@@ -1326,7 +1356,6 @@ mod tests {
         draw.extra(|plot, before| {
             if !before {
                 pre(plot);
-                block.draw(plot, false, set_range).unwrap();
             }
         })
         .all(&mesh, filename)
@@ -1511,6 +1540,47 @@ mod tests {
              │ 0 0 0 0 2 2 2 2 0 0 0 0 2 2 2 2 1 1 1 1 │\n\
              └                                         ┘"
         );
+    }
+
+    #[test]
+    fn draw_works_on_the_figsvg_canvas() {
+        let mut block = Block::new_square(2.0);
+        let ct = Constraint2d::Circle(1.0, 1.0, 2.0);
+        block.set_edge_constraint(1, Some(ct)).unwrap();
+
+        let layout = Layout::new((800.0, 600.0), (-0.2, 2.2, -0.2, 2.2), false);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        block.draw(&mut canvas, &layout, true).unwrap();
+
+        let path = std::env::temp_dir().join(format!("gemlab_block_draw_{}.svg", std::process::id()));
+        canvas.save(&path).map_err(|_| "cannot save SVG file").unwrap();
+        let svg = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        // circle constraint at the mapped center
+        assert!(svg.contains("<circle"));
+        assert!(svg.contains("stroke=\"#bfbfbf\""));
+        assert!(svg.contains("stroke-width=\"7\""));
+        assert!(svg.contains("fill=\"none\""));
+        let centre = layout.map([1.0, 1.0]);
+        assert!((attribute(&svg, "cx") - centre[0]).abs() < 5e-4);
+        assert!((attribute(&svg, "cy") - centre[1]).abs() < 5e-4);
+        assert!((attribute(&svg, "r") - 2.0 * layout.scale()).abs() < 5e-4);
+
+        // pad edges and node ids
+        assert!(svg.contains("<polyline"));
+        assert!(svg.contains("stroke=\"#046002\""));
+        assert!(svg.contains("stroke-width=\"3\""));
+        assert!(svg.contains(">0</text>"));
+        assert!(svg.contains(">7</text>"));
+    }
+
+    /// Returns a numeric attribute of the first element that has it
+    fn attribute(svg: &str, name: &str) -> f64 {
+        let key = format!("{name}=\"");
+        let start = svg.find(&key).expect("attribute not found") + key.len();
+        let end = start + svg[start..].find('"').expect("attribute not closed");
+        svg[start..end].parse().expect("attribute is not a number")
     }
 
     #[test]
@@ -2436,13 +2506,7 @@ mod tests {
             approx_eq(d, 1.0, 1e-14);
         }
         if SAVE_FIGURE {
-            draw(
-                mesh,
-                &block,
-                true,
-                "/tmp/gemlab/test_block_constraints_2d_qua4_1.svg",
-                |_| {},
-            );
+            draw(mesh, &block, "/tmp/gemlab/test_block_constraints_2d_qua4_1.svg");
         }
 
         // circle pulls point
@@ -2454,13 +2518,7 @@ mod tests {
             approx_eq(d, 0.5, 1e-14);
         }
         if SAVE_FIGURE {
-            draw(
-                mesh,
-                &block,
-                true,
-                "/tmp/gemlab/test_block_constraints_2d_qua4_2.svg",
-                |_| {},
-            );
+            draw(mesh, &block, "/tmp/gemlab/test_block_constraints_2d_qua4_2.svg");
         }
 
         // block touches constraint (also we need to move mid nodes)
@@ -2495,13 +2553,7 @@ mod tests {
             array_approx_eq(&mesh.points[mid].coords, &[xmid, ymid], 1e-14);
         }
         if SAVE_FIGURE {
-            draw(
-                mesh,
-                &block,
-                true,
-                "/tmp/gemlab/test_block_constraints_2d_qua8.svg",
-                |_| {},
-            );
+            draw(mesh, &block, "/tmp/gemlab/test_block_constraints_2d_qua8.svg");
         }
     }
 
@@ -2569,13 +2621,7 @@ mod tests {
             array_approx_eq(&mesh.points[mid].coords, &[xmid, ymid], 1e-14);
         }
         if SAVE_FIGURE {
-            draw(
-                mesh,
-                &block,
-                false,
-                "/tmp/gemlab/test_block_constraints_2d_multiple.svg",
-                |_| {},
-            );
+            draw(mesh, &block, "/tmp/gemlab/test_block_constraints_2d_multiple.svg");
         }
     }
 
@@ -2692,30 +2738,24 @@ mod tests {
             array_approx_eq(&mesh.points[mid].coords, &[xmid, ymid, zmid], 1e-14);
         }
         if SAVE_FIGURE {
-            draw(
-                mesh,
-                &block,
-                false,
-                "/tmp/gemlab/test_block_constraints_3d.svg",
-                |plot| {
-                    let mut surf = Surface::new();
-                    const NP: usize = 81;
-                    surf.set_surf_color("#ff000020");
-                    surf.draw_cylinder(&[cen_minus, 0.0, -half_l], &[cen_minus, 0.0, half_l], r, 5, NP)
-                        .unwrap();
-                    surf.set_surf_color("#00ff0020");
-                    surf.draw_cylinder(&[cen_plus, 0.0, -half_l], &[cen_plus, 0.0, half_l], r, 5, NP)
-                        .unwrap();
-                    surf.set_surf_color("#0000ff20");
-                    surf.draw_cylinder(&[0.0, cen_minus, -half_l], &[0.0, cen_minus, half_l], r, 5, NP)
-                        .unwrap();
-                    surf.set_surf_color("#ff00ff20");
-                    surf.draw_cylinder(&[0.0, cen_plus, -half_l], &[0.0, cen_plus, half_l], r, 5, NP)
-                        .unwrap();
-                    plot.add(&surf);
-                    plot.set_range_3d(-half_l, half_l, -half_l, half_l, -half_l, half_l);
-                },
-            );
+            draw_3d(mesh, "/tmp/gemlab/test_block_constraints_3d.svg", |plot| {
+                let mut surf = Surface::new();
+                const NP: usize = 81;
+                surf.set_surf_color("#ff000020");
+                surf.draw_cylinder(&[cen_minus, 0.0, -half_l], &[cen_minus, 0.0, half_l], r, 5, NP)
+                    .unwrap();
+                surf.set_surf_color("#00ff0020");
+                surf.draw_cylinder(&[cen_plus, 0.0, -half_l], &[cen_plus, 0.0, half_l], r, 5, NP)
+                    .unwrap();
+                surf.set_surf_color("#0000ff20");
+                surf.draw_cylinder(&[0.0, cen_minus, -half_l], &[0.0, cen_minus, half_l], r, 5, NP)
+                    .unwrap();
+                surf.set_surf_color("#ff00ff20");
+                surf.draw_cylinder(&[0.0, cen_plus, -half_l], &[0.0, cen_plus, half_l], r, 5, NP)
+                    .unwrap();
+                plot.add(&surf);
+                plot.set_range_3d(-half_l, half_l, -half_l, half_l, -half_l, half_l);
+            });
         }
     }
 
@@ -2796,24 +2836,18 @@ mod tests {
             array_approx_eq(&mesh.points[mid].coords, &[xmid, ymid, zmid], 1e-14);
         }
         if SAVE_FIGURE {
-            draw(
-                mesh,
-                &block,
-                false,
-                "/tmp/gemlab/test_block_constraints_3d_cylinder_xy.svg",
-                |plot| {
-                    let mut surf = Surface::new();
-                    const NP: usize = 81;
-                    surf.set_surf_color("#ff000020");
-                    surf.draw_cylinder(&[-half_l, 0.0, cen_minus], &[half_l, 0.0, cen_minus], r, 5, NP)
-                        .unwrap();
-                    surf.set_surf_color("#00ff0020");
-                    surf.draw_cylinder(&[0.0, -half_l, cen_plus], &[0.0, half_l, cen_plus], r, 5, NP)
-                        .unwrap();
-                    plot.add(&surf);
-                    plot.set_range_3d(-half_l, half_l, -half_l, half_l, -half_l, half_l);
-                },
-            );
+            draw_3d(mesh, "/tmp/gemlab/test_block_constraints_3d_cylinder_xy.svg", |plot| {
+                let mut surf = Surface::new();
+                const NP: usize = 81;
+                surf.set_surf_color("#ff000020");
+                surf.draw_cylinder(&[-half_l, 0.0, cen_minus], &[half_l, 0.0, cen_minus], r, 5, NP)
+                    .unwrap();
+                surf.set_surf_color("#00ff0020");
+                surf.draw_cylinder(&[0.0, -half_l, cen_plus], &[0.0, half_l, cen_plus], r, 5, NP)
+                    .unwrap();
+                plot.add(&surf);
+                plot.set_range_3d(-half_l, half_l, -half_l, half_l, -half_l, half_l);
+            });
         }
     }
 
@@ -2834,13 +2868,7 @@ mod tests {
             approx_eq(d, 6.0, 1e-14);
         }
         if SAVE_FIGURE {
-            draw(
-                mesh,
-                &block,
-                true,
-                "/tmp/gemlab/test_block_constraints_imprecision_2d.svg",
-                |_| {},
-            );
+            draw(mesh, &block, "/tmp/gemlab/test_block_constraints_imprecision_2d.svg");
         }
     }
 
@@ -2868,9 +2896,7 @@ mod tests {
             draw(
                 mesh,
                 &block,
-                true,
                 "/tmp/gemlab/test_block_constraints_interior_nodes_qua8.svg",
-                |_| {},
             );
         }
     }
@@ -2899,9 +2925,7 @@ mod tests {
             draw(
                 mesh,
                 &block,
-                true,
                 "/tmp/gemlab/test_block_constraints_interior_nodes_qua9.svg",
-                |_| {},
             );
         }
     }
@@ -2940,9 +2964,7 @@ mod tests {
             draw(
                 mesh,
                 &block,
-                true,
                 "/tmp/gemlab/test_block_constraints_interior_nodes_qua16.svg",
-                |_| {},
             );
         }
     }
@@ -2967,9 +2989,7 @@ mod tests {
             draw(
                 mesh,
                 &block,
-                true,
                 "/tmp/gemlab/test_block_constraints_interior_nodes_qua17.svg",
-                |_| {},
             );
         }
     }
@@ -3010,10 +3030,8 @@ mod tests {
             array_approx_eq(&mesh.points[mid].coords, &[xmid, ymid, zmid], 1e-14);
         }
         if SAVE_FIGURE {
-            draw(
+            draw_3d(
                 mesh,
-                &block,
-                true,
                 "/tmp/gemlab/test_block_constraints_interior_nodes_hex20.svg",
                 |_| {},
             );

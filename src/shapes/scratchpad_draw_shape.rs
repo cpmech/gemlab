@@ -1,7 +1,83 @@
 use super::{GeoClass, Scratchpad};
+use crate::mesh::Layout;
 use crate::StrError;
+use figsvg::{Anchor, Canvas as FigCanvas, Colour, Stroke};
 use plotpy::{Canvas, Plot, PolyCode, Text};
 use russell_tensor::Tensor1;
+
+/// Number of points sampled along each edge to handle nonlinear shapes
+const N_SAMPLES: usize = 11;
+
+/// Draws the natural edges and the node ids of a 2D shape on the figsvg canvas
+///
+/// # Notes
+///
+/// - The edges are sampled at [N_SAMPLES] points, so nonlinear shapes are curved.
+/// - 3D shapes are not drawn on the figsvg path until Phase 2C.
+/// - All coordinates must be set (see [Scratchpad::ok_xxt]); otherwise nothing is drawn.
+pub(crate) fn draw_shape_2d(pad: &Scratchpad, canvas: &mut FigCanvas, layout: &Layout, colour: Colour, with_ids: bool) {
+    if !pad.ok_xxt || pad.space_ndim() == 3 {
+        return;
+    }
+    if pad.geo_kind.ndim() == 1 {
+        let mut lin_pad = pad.clone();
+        draw_edge_2d(canvas, layout, &mut lin_pad, colour);
+    } else {
+        let Some(edge_kind) = pad.geo_kind.edge_kind() else {
+            return;
+        };
+        let Ok(mut edge_pad) = Scratchpad::new(pad.space_ndim(), edge_kind) else {
+            return;
+        };
+        for e in 0..pad.geo_kind.nedge() {
+            for i in 0..pad.geo_kind.edge_nnode() {
+                let m = pad.geo_kind.edge_node_id(e, i);
+                for j in 0..pad.space_ndim() {
+                    edge_pad.set_xx(i, j, pad.xxt.get(j, m));
+                }
+            }
+            draw_edge_2d(canvas, layout, &mut edge_pad, colour);
+        }
+    }
+    if with_ids {
+        // plotpy draws these labels on a circular background box; figsvg has no
+        // text background, so they are plain text here.
+        let m_corner_max = match pad.geo_kind.class() {
+            GeoClass::Lin => 2,
+            GeoClass::Tri => 3,
+            GeoClass::Qua => 4,
+            GeoClass::Tet => 4,
+            GeoClass::Hex => 8,
+        };
+        for m in 0..pad.geo_nnode() {
+            let size = if m < m_corner_max { 10.0 } else { 8.0 };
+            let text = format!("{m}");
+            let point = layout.map([pad.xxt.get(0, m), pad.xxt.get(1, m)]);
+            canvas.text(&text, point, size, Anchor::MiddleBaseline, Colour::BLACK);
+        }
+    }
+}
+
+/// Draws one edge of a 2D shape, sampling it to handle nonlinear shapes
+fn draw_edge_2d(canvas: &mut FigCanvas, layout: &Layout, edge_pad: &mut Scratchpad, colour: Colour) {
+    const KSI_MIN: f64 = -1.0; // all Lin shapes go from -1 to +1
+    const KSI_DEL: f64 = 2.0;
+    let mut x = Tensor1::new();
+    let mut points = Vec::with_capacity(N_SAMPLES);
+    for i in 0..N_SAMPLES {
+        let ksi = KSI_MIN + KSI_DEL * (i as f64) / ((N_SAMPLES - 1) as f64);
+        let Ok(()) = edge_pad.calc_coords(&mut x, &[ksi]) else {
+            return;
+        };
+        points.push(layout.map([x.get(0), x.get(1)]));
+    }
+    let stroke = Stroke {
+        width: 3.0,
+        colour,
+        dash: None,
+    };
+    canvas.polyline(&points, &stroke);
+}
 
 impl Scratchpad {
     /// Draws the geometric shape defined by `geo_kind`
