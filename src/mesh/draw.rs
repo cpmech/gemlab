@@ -1975,6 +1975,56 @@ mod tests {
         assert!(text.contains("</text>"), "the cell ids are missing");
     }
 
+    /// Renders a 3D mesh in the shaded style and returns the SVG text
+    fn render_3d_text(mesh: &Mesh, label: &str, boundary_edges: bool) -> String {
+        let path = std::env::temp_dir().join(format!("gemlab_draw_3d_{}_{}.svg", label, std::process::id()));
+        let mut draw = Draw::new();
+        draw.set_style_3d(Style3D::Shaded)
+            .set_m_range(0.0)
+            .show_boundary_edges_3d(boundary_edges);
+        draw.all(mesh, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(text.starts_with("<svg"), "the SVG header of {} is missing", label);
+        text
+    }
+
+    /// Counts the heavy boundary-edge overlay of the shaded style, which is the
+    /// only layer drawn with width 2 in the boundary ink
+    fn overlay_strokes(svg: &str) -> usize {
+        let width = svg.matches("stroke-width=\"2\"").count();
+        let ink = svg.matches("stroke=\"#001a9e\"").count();
+        assert_eq!(width, ink, "the width-2 strokes must all be the boundary ink");
+        width
+    }
+
+    #[test]
+    fn the_boundary_edges_overlay_draws_only_open_edges() {
+        // the overlay is opt-in
+        let mesh = Samples::two_hex8();
+        let svg = render_3d_text(&mesh, "two_hex8_off", false);
+        assert_eq!(overlay_strokes(&svg), 0);
+
+        // two Hex8 stacked along z: the ring at the shared plane z = 1 is not
+        // open, so 4 bottom + 4 top + 8 vertical segments remain
+        let svg = render_3d_text(&mesh, "two_hex8", true);
+        assert_eq!(overlay_strokes(&svg), 16);
+
+        // an isolated Hex8: all 12 edges of the cube are free
+        let svg = render_3d_text(&Samples::one_hex8(), "one_hex8", true);
+        assert_eq!(overlay_strokes(&svg), 12);
+
+        // an isolated Qua4 shell in 3D: every one of its four edges is free, so
+        // the overlay count equals its edge count
+        let mut shell = Samples::one_qua4();
+        shell.ndim = 3;
+        for point in &mut shell.points {
+            point.coords.push(0.0);
+        }
+        let svg = render_3d_text(&shell, "qua4_shell", true);
+        assert_eq!(overlay_strokes(&svg), 4);
+    }
+
     #[test]
     fn draw_works_hex8() {
         if SAVE_FIGURE {

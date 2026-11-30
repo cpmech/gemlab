@@ -297,6 +297,10 @@ struct EdgeDraw {
 
     /// True when at least one adjacent face flags the edge as a feature.
     feature: bool,
+
+    /// True when exactly one `cell` owns the edge, i.e. the edge is free on the
+    /// boundary of the union of cells.
+    open: bool,
 }
 
 /// Everything the 3D renderer needs to draw the scene.
@@ -976,8 +980,13 @@ fn clipped_segments(
 }
 
 /// Collects the unique corner edges of the exterior shell.
+///
+/// An edge is `open` when only one cell owns it. A closed skin still has two
+/// exterior faces on every edge, so counting cells rather than faces is what
+/// distinguishes a free edge of the union from an edge interior to it.
 fn collect_edges(faces: &[FaceRecord], features: &[Option<Vec<bool>>]) -> Vec<EdgeDraw> {
     let mut map: BTreeMap<(usize, usize), EdgeDraw> = BTreeMap::new();
+    let mut cells: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
     for (face, record) in faces.iter().enumerate() {
         if record.uses != 1 {
             continue;
@@ -998,11 +1007,21 @@ fn collect_edges(faces: &[FaceRecord], features: &[Option<Vec<bool>>]) -> Vec<Ed
             let item = map.entry(key).or_insert_with(|| EdgeDraw {
                 line: record.edges[i].clone(),
                 feature: flagged,
+                open: false,
             });
             item.feature = item.feature || flagged;
+            let owners = cells.entry(key).or_default();
+            if !owners.contains(&record.cell) {
+                owners.push(record.cell);
+            }
         }
     }
-    map.into_values().collect()
+    map.into_iter()
+        .map(|(key, mut item)| {
+            item.open = cells.get(&key).is_some_and(|owners| owners.len() == 1);
+            item
+        })
+        .collect()
 }
 
 /// Sutherland–Hodgman clip of a face polygon against the kept half-space.
@@ -1421,10 +1440,13 @@ fn draw_scene(
         }
     }
 
-    // boundary edges
+    // boundary edges: only the edges free on the boundary of the union of cells
     if opts.layers.boundary_edges {
         let stroke = boundary_stroke(opts.style);
         for edge in &scene.edges {
+            if !edge.open {
+                continue;
+            }
             if let Some(plane) = scene.cut {
                 let (a, b) = (edge.line.points[0], edge.line.points[edge.line.points.len() - 1]);
                 if plane.side(a) > plane.eps || plane.side(b) > plane.eps {
@@ -1800,7 +1822,7 @@ fn normalize(a: [f64; 3]) -> Option<[f64; 3]> {
 mod tests {
     use super::super::canvas2d::{curve_commands, CurveCommand};
     use super::*;
-    use crate::mesh::Cell;
+    use crate::mesh::{Cell, Samples};
 
     fn point(id: usize, coords: [f64; 3]) -> Point {
         Point {
@@ -1915,6 +1937,51 @@ mod tests {
         assert_eq!(scene.edges.len(), 12);
         assert_eq!(scene.edges.iter().filter(|edge| edge.feature).count(), 12);
         assert_eq!(scene.cut_faces.len(), 0);
+    }
+
+    #[test]
+    fn the_open_flag_marks_the_free_edges_of_two_hex8() {
+        let mesh = Samples::two_hex8();
+        let scene = scene_of(&mesh);
+        // the skin has the 12 edges of the union box, but the mesh splits each of
+        // its four vertical edges at the shared plane, so 16 mesh edges cover them;
+        // the four edges of the shared plane z = 1 are interior to the union
+        assert_eq!(scene.edges.len(), 20);
+
+        let ends = |edge: &EdgeDraw| {
+            let first = edge.line.points[0];
+            let last = edge.line.points[edge.line.points.len() - 1];
+            (first, last)
+        };
+        let both_at = |edge: &EdgeDraw, z: f64| {
+            let (first, last) = ends(edge);
+            first[2] == z && last[2] == z
+        };
+        let one_at = |edge: &EdgeDraw, z: f64| {
+            let (first, last) = ends(edge);
+            (first[2] == z) != (last[2] == z)
+        };
+
+        // the feature layer is unchanged: the ring edges are coplanar and the
+        // other 16 edges are perpendicular to their neighbours
+        assert_eq!(scene.edges.iter().filter(|edge| edge.feature).count(), 16);
+
+        // only the free edges of the union are open: 4 bottom + 4 top + the 8
+        // vertical segments that meet at the shared plane
+        let open: Vec<&EdgeDraw> = scene.edges.iter().filter(|edge| edge.open).collect();
+        assert_eq!(open.len(), 16);
+        assert_eq!(open.iter().filter(|edge| both_at(edge, 0.0)).count(), 4);
+        assert_eq!(open.iter().filter(|edge| both_at(edge, 2.0)).count(), 4);
+        assert_eq!(open.iter().filter(|edge| one_at(edge, 1.0)).count(), 8);
+        assert!(
+            open.iter().all(|edge| !both_at(edge, 1.0)),
+            "no open edge may lie entirely on the shared plane"
+        );
+
+        // the four ring edges at z = 1 are adjacent to both cells, hence closed
+        let closed: Vec<&EdgeDraw> = scene.edges.iter().filter(|edge| !edge.open).collect();
+        assert_eq!(closed.len(), 4);
+        assert!(closed.iter().all(|edge| both_at(edge, 1.0)));
     }
 
     #[test]
