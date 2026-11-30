@@ -41,8 +41,8 @@ fn drawmsh_draws_the_frame_of_a_2d_mesh() {
 /// Runs the `drawmsh` binary on a 3D mesh and checks that the figsvg
 /// orthographic renderer drew it
 ///
-/// The output is a figsvg document: a rounded-stroke path per visible edge, a
-/// dot per point, and no markup from the retired external renderer.
+/// The output is a figsvg document: a rounded-stroke path per visible edge and a
+/// dot per point, with no matplotlib markup in the file.
 #[test]
 fn drawmsh_renders_a_3d_mesh_on_the_figsvg_canvas() {
     let out_dir = Path::new("/tmp/gemlab");
@@ -69,7 +69,7 @@ fn drawmsh_renders_a_3d_mesh_on_the_figsvg_canvas() {
     assert!(svg.starts_with("<svg"), "the SVG header is missing");
     assert!(
         !svg.contains("matplotlib"),
-        "the output still comes from the retired external renderer"
+        "the SVG carries matplotlib markup, so figsvg did not draw it"
     );
     assert!(svg.contains("viewBox=\"0 0 800 600\""), "the default page is missing");
     assert!(

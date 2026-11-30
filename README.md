@@ -39,7 +39,7 @@ This crate contains structures and functions for geometry computations, generate
 
 ## Installation
 
-This crate builds with no external numerical library: `russell_lab` 4 ships pure-Rust BLAS/LAPACK kernels, so a plain `cargo build` works on a machine with no numerical library at all. The tests and examples that draw figures need Python 3 with Matplotlib (`plotpy`).
+This crate builds with no external numerical library: `russell_lab` 4 ships pure-Rust BLAS/LAPACK kernels, so a plain `cargo build` works on a machine with no numerical library at all. The tests and examples that draw figures write SVG through `figsvg`, so they need nothing beyond the Rust toolchain.
 
 The following optional (Rust) features are available:
 
@@ -50,11 +50,7 @@ Without either feature the build keeps the native Rust kernels. The [Russell REA
 
 ### Arch Linux
 
-The build needs nothing beyond the Rust toolchain. For the tests and examples that draw figures, install Matplotlib:
-
-```bash
-pacman -Syu python-matplotlib
-```
+The build needs nothing beyond the Rust toolchain.
 
 For the OpenBLAS accelerator, install it and enable `open_blas`:
 
@@ -71,11 +67,7 @@ Intel MKL is installed with `zscripts/arch-install-intel-toolkit.bash` and enabl
 
 ### Debian/Ubuntu Linux
 
-The build needs nothing beyond the Rust toolchain. For the tests and examples that draw figures, install Matplotlib:
-
-```bash
-sudo apt-get install -y python3-matplotlib
-```
+The build needs nothing beyond the Rust toolchain.
 
 For the OpenBLAS accelerator, install it and enable `open_blas`:
 
