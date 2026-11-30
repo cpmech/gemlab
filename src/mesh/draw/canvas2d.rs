@@ -1,8 +1,11 @@
 //! Styles and SVG path construction for the 2D renderer.
 
+use super::viewport::Layout;
+use crate::mesh::{Features, Mesh};
 use crate::shapes::{GeoKind, Lin5};
 use figsvg::{Canvas, Colour, Stroke, HAIRLINE_PX, MEDIUM_PX};
 use russell_lab::Vector;
+use std::collections::BTreeMap;
 
 /// Style of the 2D mesh drawing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13,6 +16,48 @@ pub enum Style2D {
 
     /// Diagnostic style: colored cells, ids, and a labeled frame.
     Diagnostic,
+}
+
+/// A geometric edge of the 2D mesh with its adjacent cell count.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Edge2D {
+    /// Geometry kind of the edge.
+    pub kind: GeoKind,
+
+    /// Full control-node set in ascending order.
+    pub points: Vec<usize>,
+
+    /// Number of adjacent 2D cells.
+    pub cell_count: usize,
+}
+
+impl Edge2D {
+    /// Returns `true` when the edge belongs to a single cell.
+    pub fn is_boundary(&self) -> bool {
+        self.cell_count <= 1
+    }
+}
+
+/// Returns each geometric edge once, sorted by its full control-node set.
+///
+/// Edges are keyed by the sorted control nodes, so cell order and edge
+/// direction do not matter. A single adjacent cell makes the edge a boundary
+/// edge; two or more cells make it an interior edge.
+pub(crate) fn deduplicated_edges(mesh: &Mesh) -> Vec<Edge2D> {
+    let features = Features::new(mesh, true);
+    let mut set: BTreeMap<Vec<usize>, Edge2D> = BTreeMap::new();
+    for (key, edge) in &features.edges {
+        let mut points = edge.points.clone();
+        points.sort_unstable();
+        let cell_count = features.all_2d_edges.get(key).map_or(0, |cells| cells.len());
+        let item = Edge2D {
+            kind: edge.kind,
+            points: points.clone(),
+            cell_count,
+        };
+        set.insert(points, item);
+    }
+    set.into_values().collect()
 }
 
 /// One command of a linear or curved edge path.
@@ -193,7 +238,15 @@ fn number(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::Samples;
     use figsvg::Canvas;
+
+    fn page_points(mesh: &Mesh, layout: &Layout, edge: &Edge2D) -> Vec<[f64; 2]> {
+        edge.points
+            .iter()
+            .map(|&id| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]))
+            .collect()
+    }
 
     #[test]
     fn linear_and_quadratic_paths_are_written() {
@@ -288,5 +341,50 @@ mod tests {
         let svg = canvas.finish();
         assert!(svg.contains("d=\"M 0 0 L 10 0\""));
         assert!(svg.contains("stroke-width=\"0.53\""));
+    }
+
+    #[test]
+    fn two_quadrilaterals_share_one_interior_edge_drawn_once() {
+        let mesh = Samples::two_qua4();
+        let edges = deduplicated_edges(&mesh);
+        assert_eq!(edges.len(), 7);
+        let interior: Vec<_> = edges.iter().filter(|e| !e.is_boundary()).collect();
+        assert_eq!(interior.len(), 1);
+        assert_eq!(interior[0].points, vec![1, 2]);
+        assert_eq!(interior[0].cell_count, 2);
+        assert_eq!(interior[0].kind, GeoKind::Lin2);
+
+        let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        for edge in &edges {
+            let points = page_points(&mesh, &layout, edge);
+            draw_edge(&points, edge.kind, edge.is_boundary(), Style2D::Book, &mut canvas);
+        }
+        let svg = canvas.finish();
+        assert_eq!(svg.matches("<path").count(), 7);
+        assert_eq!(svg.matches("d=\"M ").count(), 7);
+    }
+
+    #[test]
+    fn quadratic_edges_are_keyed_independently_of_cell_order_and_direction() {
+        let mesh = Samples::block_2d_four_qua8();
+        let mut reversed = mesh.clone();
+        reversed.cells.reverse();
+        for (id, cell) in reversed.cells.iter_mut().enumerate() {
+            cell.id = id;
+            let p = cell.points.clone();
+            cell.points = vec![p[1], p[0], p[3], p[2], p[4], p[7], p[6], p[5]];
+        }
+
+        let original = deduplicated_edges(&mesh);
+        let other = deduplicated_edges(&reversed);
+        assert_eq!(original.len(), other.len());
+        for (a, b) in original.iter().zip(other.iter()) {
+            assert_eq!(a.kind, b.kind);
+            assert_eq!(a.points, b.points);
+            assert_eq!(a.cell_count, b.cell_count);
+        }
+        assert!(original.iter().any(|e| e.kind == GeoKind::Lin3));
+        assert!(original.iter().any(|e| !e.is_boundary()));
     }
 }
