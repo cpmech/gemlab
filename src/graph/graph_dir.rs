@@ -1,10 +1,13 @@
+use crate::mesh::Layout;
 use crate::StrError;
-use plotpy::{Canvas, Plot, Text};
+use figsvg::annotate::arrow_head;
+use figsvg::{Anchor, Canvas, Colour, Stroke, MEDIUM_PX};
 use russell_lab::AsArray2D;
 use russell_lab::{Matrix, NumMatrix};
 use std::cmp;
 use std::collections::HashSet;
 use std::fmt::Write;
+use std::path::Path;
 use std::{collections::HashMap, vec};
 
 /// Defines a directed graph structure with weighted edges
@@ -369,6 +372,13 @@ impl GraphDir {
     /// * `gap_arrows`: (optional) The gap between arrows
     /// * `gap_labels`: (optional) The gap between the edge arrows and the respective label
     /// * `fig_width_pt`: (optional) The figure width in points
+    ///
+    /// # Notes
+    ///
+    /// - The figure is a square SVG canvas of `fig_width_pt * 96 / 72` pixels on each side
+    /// - The model window is the node bounding box grown by twice the radius on every side,
+    ///   so the node circles are never clipped
+    /// - A `gap_arrows` greater than `2 * radius` is clamped to `1.8 * radius`
     pub fn draw(
         &self,
         full_path: &str,
@@ -389,99 +399,78 @@ impl GraphDir {
             return Err("number of nodes in coordinates must match the number of nodes in the graph");
         }
 
-        // drawing objects
-        let mut text_n = Text::new();
-        text_n
-            .set_color("black")
-            .set_fontsize(8.0)
-            .set_align_vertical("center")
-            .set_align_horizontal("center");
-        let mut text_e = Text::new();
-        text_e
-            .set_color("#0074c5")
-            .set_fontsize(7.0)
-            .set_align_vertical("center")
-            .set_align_horizontal("center");
-        let mut canvas_n = Canvas::new();
-        canvas_n
-            .set_face_color("none")
-            .set_edge_color("#b40b00")
-            .set_line_width(0.8);
-        let mut canvas_e = Canvas::new();
-        canvas_e
-            .set_edge_color("#474747")
-            .set_arrow_style("->")
-            .set_arrow_scale(12.0);
-
         // constants
         let mut gap_arrows = gap_arrows.unwrap_or(0.15);
         let gap_labels = gap_labels.unwrap_or(0.12);
         let radius = radius.unwrap_or(0.2);
+        if gap_arrows > 2.0 * radius {
+            gap_arrows = 1.8 * radius;
+        }
 
-        // draw nodes and find limits
+        // find the limits of the nodes
         let mut xmin = coords[0][0];
         let mut ymin = coords[0][1];
         let mut xmax = xmin;
         let mut ymax = ymin;
-        for i in 0..nnode {
-            let (x, y) = (coords[i][0], coords[i][1]);
-
-            // plot vertex label
-            let mut lbl = &format!("{}", i);
-            if let Some(labels_n) = labels_n.as_ref() {
-                lbl = labels_n.get(&i).unwrap_or(lbl);
-            }
-            text_n.draw(x, y, lbl);
-
-            // plot vertex circle with partition color if available
-            canvas_n.draw_circle(x, y, radius);
-
-            // update limits
-            xmin = xmin.min(x);
-            xmax = xmax.max(x);
-            ymin = ymin.min(y);
-            ymax = ymax.max(y);
+        for point in coords {
+            xmin = xmin.min(point[0]);
+            xmax = xmax.max(point[0]);
+            ymin = ymin.min(point[1]);
+            ymax = ymax.max(point[1]);
         }
 
-        // distance between edges
-        if gap_arrows > 2.0 * radius {
-            gap_arrows = 1.8 * radius;
+        // page and model window: the window is the node bounding box grown by twice the
+        // radius on every side, so no circle touches the border of the square canvas
+        let page_px = fig_width_pt.unwrap_or(600.0) * 96.0 / 72.0;
+        let bounds = (
+            xmin - 2.0 * radius,
+            xmax + 2.0 * radius,
+            ymin - 2.0 * radius,
+            ymax + 2.0 * radius,
+        );
+        let layout = Layout::new((page_px, page_px), bounds, false);
+        let mut canvas = Canvas::new(page_px, page_px);
+
+        // node circles: no fill and a rim of 0.8 px
+        let stroke_n = Stroke::hairline()
+            .with_width(0.8)
+            .with_colour(Colour::new(0xb4, 0x0b, 0x00));
+        let radius_px = radius * layout.scale();
+        for point in coords {
+            canvas.circle(layout.map([point[0], point[1]]), radius_px, &stroke_n, None);
         }
+
+        // edge geometry: the shaft is offset sideways by half the arrow gap, so shortening
+        // it by sqrt(radius² - w²) puts both ends exactly on the node circles
         let w = gap_arrows / 2.0;
         let l = f64::sqrt(radius * radius - w * w);
 
-        // draw edges
-        let mut xa = [0.0; 2];
-        let mut xb = [0.0; 2];
-        let mut xc = [0.0; 2];
-        let mut dx = [0.0; 2];
-        let mut mu = [0.0; 2];
-        let mut nu = [0.0; 2];
-        let mut xi = [0.0; 2];
-        let mut xj = [0.0; 2];
+        // draw edges and collect the edge labels (drawn after the node labels below)
+        let stroke_e = Stroke::hairline()
+            .with_width(MEDIUM_PX)
+            .with_colour(Colour::new(0x47, 0x47, 0x47));
+        let mut edge_labels: Vec<([f64; 2], String)> = Vec::new();
         let nedge = self.edges.nrow();
         for k in 0..nedge {
-            let mut ll = 0.0;
-            for i in 0..2 {
-                xa[i] = coords[self.edges.get(k, 0)][i];
-                xb[i] = coords[self.edges.get(k, 1)][i];
-                xc[i] = (xa[i] + xb[i]) / 2.0;
-                dx[i] = xb[i] - xa[i];
-                ll += dx[i] * dx[i];
-            }
-            ll = ll.sqrt();
-            mu[0] = dx[0] / ll;
-            mu[1] = dx[1] / ll;
-            nu[0] = -dx[1] / ll;
-            nu[1] = dx[0] / ll;
+            let a = &coords[self.edges.get(k, 0)];
+            let b = &coords[self.edges.get(k, 1)];
+            let (xa, xb) = ([a[0], a[1]], [b[0], b[1]]);
+            let dx = [xb[0] - xa[0], xb[1] - xa[1]];
+            let ll = f64::hypot(dx[0], dx[1]);
+            let mu = [dx[0] / ll, dx[1] / ll];
+            let nu = [-dx[1] / ll, dx[0] / ll];
+            let xi = [xa[0] + l * mu[0] - w * nu[0], xa[1] + l * mu[1] - w * nu[1]];
+            let xj = [xb[0] - l * mu[0] - w * nu[0], xb[1] - l * mu[1] - w * nu[1]];
+            let xc = [
+                (xi[0] + xj[0]) / 2.0 - gap_labels * nu[0],
+                (xi[1] + xj[1]) / 2.0 - gap_labels * nu[1],
+            ];
 
-            for i in 0..2 {
-                xi[i] = xa[i] + l * mu[i] - w * nu[i];
-                xj[i] = xb[i] - l * mu[i] - w * nu[i];
-                xc[i] = (xi[i] + xj[i]) / 2.0 - gap_labels * nu[i];
-            }
-
-            canvas_e.draw_arrow(xi[0], xi[1], xj[0], xj[1]);
+            // the shaft ends on the target circle, where the filled head has its tip
+            let start = layout.map(xi);
+            let tip = layout.map(xj);
+            canvas.line(start, tip, &stroke_e);
+            arrow_head(&mut canvas, tip, [tip[0] - start[0], tip[1] - start[1]], &stroke_e);
 
             if show_edge_ids || show_weights {
                 let mut lbl = String::new();
@@ -499,44 +488,260 @@ impl GraphDir {
                 if let Some(labels_e) = labels_e.as_ref() {
                     lbl = labels_e.get(&k).unwrap_or(&lbl).to_string();
                 }
-                if show_edge_ids && show_weights && f64::abs(dx[0]) < 1e-3 {
-                    text_e.set_rotation(90.0);
-                } else {
-                    text_e.set_rotation(0.0);
-                }
-                text_e.draw(xc[0], xc[1], &lbl);
+                edge_labels.push((layout.map(xc), lbl));
             }
         }
 
-        // update range
-        xmin -= 2.0 * radius;
-        xmax += 2.0 * radius;
-        ymin -= 2.0 * radius;
-        ymax += 2.0 * radius;
-
-        // add objects to plot
-        let width = fig_width_pt.unwrap_or(600.0);
-        let mut plot = Plot::new();
-        plot.add(&canvas_n).add(&canvas_e).add(&text_n);
-        if show_edge_ids {
-            plot.add(&text_e);
+        // node labels on top of the edges; the baseline sits below the anchor point so
+        // that the text is vertically centred on the node
+        let node_label_px = 8.0;
+        for (i, point) in coords.iter().enumerate() {
+            let mut lbl = &format!("{}", i);
+            if let Some(labels_n) = labels_n.as_ref() {
+                lbl = labels_n.get(&i).unwrap_or(lbl);
+            }
+            let at = layout.map([point[0], point[1]]);
+            let at = [at[0], at[1] + 0.35 * node_label_px];
+            canvas.text(lbl, at, node_label_px, Anchor::MiddleBaseline, Colour::BLACK);
         }
-        plot.set_range(xmin, xmax, ymin, ymax)
-            .set_equal_axes(true)
-            .add(&text_e)
-            .set_hide_axes(true)
-            .set_figure_size_points(width, width)
-            .save(full_path)
+
+        // edge labels
+        for (at, lbl) in &edge_labels {
+            canvas.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Colour::new(0x00, 0x74, 0xc5));
+        }
+
+        // save
+        canvas.save(Path::new(full_path)).map_err(|_| "cannot save SVG file")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::GraphDir;
+    use crate::mesh::Layout;
     use russell_lab::read_table;
     use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     const SAVE_FIGURE: bool = false;
+
+    /// Returns a unique path in the temporary directory
+    fn temp_path(label: &str) -> String {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let name = format!("gemlab_graph_dir_{}_{}_{}.svg", label, std::process::id(), id);
+        std::env::temp_dir().join(name).to_string_lossy().into_owned()
+    }
+
+    /// Returns the three points of a `<polygon points="..." ... />` line
+    fn parse_polygon(line: &str) -> [[f64; 2]; 3] {
+        let start = line.find("points=\"").unwrap() + "points=\"".len();
+        let end = start + line[start..].find('"').unwrap();
+        let mut points = [[0.0; 2]; 3];
+        for (i, pair) in line[start..end].split(' ').enumerate() {
+            let (x, y) = pair.split_once(',').unwrap();
+            points[i] = [x.parse().unwrap(), y.parse().unwrap()];
+        }
+        points
+    }
+
+    /// Returns the two ends of a `<line x1=".." y1=".." x2=".." y2=".." ... />` line
+    fn parse_line(line: &str) -> [[f64; 2]; 2] {
+        let mut ends = [[0.0; 2]; 2];
+        for (i, key) in ["x1=\"", "y1=\"", "x2=\"", "y2=\""].iter().enumerate() {
+            let start = line.find(key).unwrap() + key.len();
+            let end = start + line[start..].find('"').unwrap();
+            ends[i / 2][i % 2] = line[start..end].parse().unwrap();
+        }
+        ends
+    }
+
+    #[test]
+    fn draw_rejects_mismatched_coordinates() {
+        let graph = GraphDir::new(&[[0, 1]]).unwrap();
+        let coords = vec![vec![0.0, 0.0]];
+        let err = graph.draw(
+            &temp_path("mismatch"),
+            &coords,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            err.err(),
+            Some("number of nodes in coordinates must match the number of nodes in the graph")
+        );
+    }
+
+    #[test]
+    fn draw_reports_a_missing_parent_directory() {
+        let graph = GraphDir::new(&[[0, 1]]).unwrap();
+        let coords = vec![vec![0.0, 0.0], vec![1.0, 0.0]];
+        let path = std::env::temp_dir()
+            .join("gemlab_graph_dir_no_such_dir")
+            .join("graph.svg");
+        let err = graph.draw(
+            path.to_string_lossy().as_ref(),
+            &coords,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(err.err(), Some("cannot save SVG file"));
+    }
+
+    #[test]
+    fn draw_works_on_the_figsvg_canvas() {
+        // 0 → 1 → 2, with a weight on the second edge
+        let edges = [[0, 1], [1, 2]];
+        let mut graph = GraphDir::new(&edges).unwrap();
+        graph.set_weight(1, 2.5);
+        let coords = vec![vec![0.0, 0.0], vec![1.5, 1.0], vec![3.0, 0.0]];
+        let radius = 0.25;
+        let gap_arrows = 0.30; // w = 0.15 and l = sqrt(0.25² - 0.15²) = 0.2
+        let labels_n = HashMap::from([(0, "A".to_string()), (1, "B".to_string()), (2, "C".to_string())]);
+        let labels_e = HashMap::from([(0, "e0".to_string()), (1, "e1".to_string())]);
+        let path = temp_path("canvas");
+        graph
+            .draw(
+                &path,
+                &coords,
+                true,
+                true,
+                Some(2),
+                Some(labels_n),
+                Some(labels_e),
+                Some(radius),
+                Some(gap_arrows),
+                None,
+                None,
+            )
+            .unwrap();
+
+        // the file exists and is a square SVG of 800 × 800 px (600 pt at 96 dpi)
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(text.starts_with("<svg"));
+        assert!(text.contains("viewBox=\"0 0 800 800\""));
+
+        // the node and edge labels are text content
+        for lbl in ["A", "B", "C", "e0", "e1"] {
+            assert!(text.contains(&format!(">{lbl}</text>")), "the label {lbl} is missing");
+        }
+
+        // the three node circles carry the red rim
+        assert_eq!(text.matches("<circle").count(), 3);
+        assert_eq!(text.matches("stroke=\"#b40b00\"").count(), 3);
+
+        // the layout of the drawing: the node box grown by 2·radius on every side
+        let layout = Layout::new(
+            (800.0, 800.0),
+            (
+                0.0 - 2.0 * radius,
+                3.0 + 2.0 * radius,
+                0.0 - 2.0 * radius,
+                1.0 + 2.0 * radius,
+            ),
+            false,
+        );
+        // the 4 × 2 model window is fitted into the 800 - 2·8 px margin box: 196 px/unit
+        assert_eq!(layout.scale(), 196.0);
+        let centre = layout.map([coords[1][0], coords[1][1]]); // target of edge 0 → 1
+        let r_page = radius * layout.scale();
+        assert_eq!(centre, [400.0, 302.0]);
+        assert_eq!(r_page, 49.0);
+
+        // the arrowhead of edge 0 → 1 is the filled triangle whose tip is closest to node 1
+        let mut head = [[0.0; 2]; 3];
+        let mut closest = f64::MAX;
+        for line in text.lines().filter(|line| line.starts_with("<polygon points=\"")) {
+            let points = parse_polygon(line);
+            let distance = f64::hypot(points[0][0] - centre[0], points[0][1] - centre[1]);
+            if distance < closest {
+                closest = distance;
+                head = points;
+            }
+        }
+        assert!(text.contains("fill=\"#474747\""), "the filled arrowhead is missing");
+
+        // the tip of the head and the end of its shaft lie exactly on the target circle
+        let d_tip = f64::hypot(head[0][0] - centre[0], head[0][1] - centre[1]);
+        assert!(
+            (d_tip - r_page).abs() < 2e-3,
+            "the tip must lie on the circle: {d_tip:.3} px from the centre, whose radius is {r_page} px"
+        );
+        for line in text.lines().filter(|line| line.starts_with("<line ")) {
+            let ends = parse_line(line);
+            let d0 = f64::hypot(ends[0][0] - centre[0], ends[0][1] - centre[1]);
+            let d1 = f64::hypot(ends[1][0] - centre[0], ends[1][1] - centre[1]);
+            if d1 < d0 {
+                assert!(
+                    (d1 - r_page).abs() < 2e-3,
+                    "a shaft end must lie on the circle: {d1:.3} px vs {r_page} px"
+                );
+            }
+        }
+
+        // the base of the head (the midpoint of its two back corners) lies outside the
+        // circle: the shaft is offset w = 0.15 (29.4 px) sideways, so going back the
+        // 7 px of the head from the tip puts the base
+        // sqrt((l·196 + 7)² + (w·196)²) = sqrt(46.2² + 29.4²) = 54.76 px from the centre
+        let base = [(head[1][0] + head[2][0]) / 2.0, (head[1][1] + head[2][1]) / 2.0];
+        let d_base = f64::hypot(base[0] - centre[0], base[1] - centre[1]);
+        assert!(
+            d_base > r_page,
+            "the base of the head must lie outside the circle: {d_base:.3} px vs {r_page} px"
+        );
+        assert!(
+            (d_base - 54.76).abs() < 0.02,
+            "the base is {d_base:.3} px from the centre; expected 54.76 px"
+        );
+    }
+
+    #[test]
+    fn draw_is_deterministic() {
+        let edges = [[0, 1], [1, 2], [0, 2]];
+        let mut graph = GraphDir::new(&edges).unwrap();
+        graph.set_weight(2, 3.25);
+        let coords = vec![vec![0.0, 0.0], vec![1.0, 1.2], vec![2.0, 0.0]];
+        let path_a = temp_path("deterministic_a");
+        let path_b = temp_path("deterministic_b");
+        for path in [&path_a, &path_b] {
+            graph
+                .draw(
+                    path,
+                    &coords,
+                    true,
+                    true,
+                    Some(3),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(300.0),
+                )
+                .unwrap();
+        }
+        let bytes_a = std::fs::read(&path_a).unwrap();
+        let bytes_b = std::fs::read(&path_b).unwrap();
+        let _ = std::fs::remove_file(&path_a);
+        let _ = std::fs::remove_file(&path_b);
+        assert!(bytes_a.starts_with(b"<svg"));
+        assert_eq!(bytes_a, bytes_b);
+    }
 
     #[test]
     #[should_panic(expected = "index out of bounds: the len is 0 but the index is 0")]
