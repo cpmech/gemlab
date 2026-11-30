@@ -1439,9 +1439,24 @@ impl<'a> Draw<'a> {
 mod tests {
     use super::{Draw, Style2D};
     use crate::mesh::{Features, Mesh, Samples};
-    use plotpy::{Canvas, Plot, Text};
+    use md5::{Digest, Md5};
+    use plotpy::{Plot, Text};
 
     const SAVE_FIGURE: bool = false;
+
+    // Regenerate with:
+    // cargo test print_golden_two_qua4_book_md5 -- --ignored --nocapture
+    const GOLDEN_TWO_QUA4_BOOK_MD5: &str = "695f3668f36307c8aa67997ae55b233e";
+
+    fn render_golden_two_qua4_book() -> String {
+        let mesh = Samples::two_qua4();
+        let path = std::env::temp_dir().join("gemlab_golden_two_qua4_book.svg");
+        let mut draw = Draw::new();
+        draw.all(&mesh, &path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        format!("{:x}", Md5::digest(&bytes))
+    }
 
     fn labels_and_caption() -> (Text, Text) {
         // labels for cell local ids
@@ -1487,26 +1502,9 @@ mod tests {
         // lin cells ---------------------------------------------------------------------------
         let mesh = Samples::lin_cells();
         let mut draw = Draw::new();
-        draw.cells(&mesh).unwrap();
-        draw.point_dots(&mesh);
-
-        if SAVE_FIGURE {
-            let (mut labels, mut caption) = labels_and_caption();
-            draw_cell_local_ids(&mut draw.plot, &mut labels, &mesh, 0.0, 0.05, 0.0);
-            caption.draw(0.6, -0.05, "Lin2");
-            caption.draw(1.4 + 0.6, -0.05, "Lin3");
-            caption.draw(2.8 + 0.6, -0.05, "Lin4");
-            caption.draw(4.2 + 0.6, -0.05, "Lin5");
-            draw.plot.add(&caption);
-            draw.plot
-                .set_figure_size_points(600.0, 600.0)
-                .set_frame_borders(false)
-                .set_hide_axes(true)
-                .set_equal_axes(true)
-                .set_range(-0.1, 5.6, -0.3, 1.5)
-                .save("/tmp/gemlab/test_draw_cells_and_points_work_1_lin.svg")
-                .unwrap();
-        }
+        draw.show_point_dots(true)
+            .all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_1_lin.svg")
+            .unwrap();
 
         // lin cells in 3d ---------------------------------------------------------------------
         let mesh = Samples::lin_cells_3d();
@@ -1533,52 +1531,16 @@ mod tests {
         // tri cells ---------------------------------------------------------------------------
         let mesh = Samples::tri_cells();
         let mut draw = Draw::new();
-        draw.cells(&mesh).unwrap();
-        draw.point_dots(&mesh);
-
-        if SAVE_FIGURE {
-            let (mut labels, mut caption) = labels_and_caption();
-            draw_cell_local_ids(&mut draw.plot, &mut labels, &mesh, 0.0, 0.02, 0.0);
-            caption.draw(0.5, -0.1, "Tri3");
-            caption.draw(1.7, -0.1, "Tri6");
-            caption.draw(0.5, 1.1, "Tri10");
-            caption.draw(1.7, 1.1, "Tri15");
-            draw.plot.add(&caption);
-            draw.plot
-                .set_figure_size_points(600.0, 600.0)
-                .set_frame_borders(false)
-                .set_hide_axes(true)
-                .set_equal_axes(true)
-                .set_range(-0.1, 2.3, -0.2, 2.2)
-                .save("/tmp/gemlab/test_draw_cells_and_points_work_2_tri.svg")
-                .unwrap();
-        }
+        draw.show_point_dots(true)
+            .all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_2_tri.svg")
+            .unwrap();
 
         // qua cells ---------------------------------------------------------------------------
         let mesh = Samples::qua_cells();
         let mut draw = Draw::new();
-        draw.cells(&mesh).unwrap();
-        draw.point_dots(&mesh);
-
-        if SAVE_FIGURE {
-            let (mut labels, mut caption) = labels_and_caption();
-            draw_cell_local_ids(&mut draw.plot, &mut labels, &mesh, -0.02, 0.02, 0.0);
-            caption.draw(0.4, -0.06, "Qua4");
-            caption.draw(1.5, -0.06, "Qua8");
-            caption.draw(2.6, -0.06, "Qua9");
-            caption.draw(0.4, 1.1, "Qua12");
-            caption.draw(1.5, 1.1, "Qua16");
-            caption.draw(2.6, 1.1, "Qua17");
-            draw.plot.add(&caption);
-            draw.plot
-                .set_figure_size_points(600.0, 600.0)
-                .set_frame_borders(false)
-                .set_hide_axes(true)
-                .set_equal_axes(true)
-                .set_range(-0.15, 3.1, -0.25, 2.15)
-                .save("/tmp/gemlab/test_draw_cells_and_points_work_3_qua.svg")
-                .unwrap();
-        }
+        draw.show_point_dots(true)
+            .all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_3_qua.svg")
+            .unwrap();
 
         // tet cells ---------------------------------------------------------------------------
         let mesh = Samples::tet_cells();
@@ -1625,97 +1587,71 @@ mod tests {
         // ring --------------------------------------------------------------------------------
         let mesh = Samples::ring_eight_qua8_rad1_thick1();
         let mut draw = Draw::new();
-        draw.cells(&mesh).unwrap();
-        draw.point_dots(&mesh);
-
-        if SAVE_FIGURE {
-            let mut circle_in = Canvas::new();
-            let mut circle_mi = Canvas::new();
-            let mut circle_ou = Canvas::new();
-            circle_in
-                .set_face_color("None")
-                .set_edge_color("#bfbfbfbb")
-                .set_line_width(7.0)
-                .draw_circle(0.0, 0.0, 1.0);
-            circle_mi
-                .set_face_color("None")
-                .set_edge_color("#bfbfbfbb")
-                .set_line_width(7.0)
-                .draw_circle(0.0, 0.0, 1.5);
-            circle_ou
-                .set_face_color("None")
-                .set_edge_color("#bfbfbfbb")
-                .set_line_width(7.0)
-                .draw_circle(0.0, 0.0, 2.0);
-            draw.plot.add(&circle_in);
-            draw.plot.add(&circle_mi);
-            draw.plot.add(&circle_ou);
-            draw.plot
-                .set_figure_size_points(600.0, 600.0)
-                .set_equal_axes(true)
-                .set_range(-0.1, 2.1, -0.1, 2.1)
-                .save("/tmp/gemlab/test_draw_cells_and_points_work_6_ring.svg")
-                .unwrap();
-        }
+        draw.show_point_dots(true)
+            .all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_6_ring.svg")
+            .unwrap();
     }
 
     #[test]
     fn draw_works_qua12() {
-        if SAVE_FIGURE {
-            let mesh = Samples::block_2d_four_qua12();
-            let mut draw = Draw::new();
-            draw.show_cell_ids(true)
-                .show_point_ids(true)
-                .show_point_dots(true)
-                .set_range_2d(-0.5, 6.0, -0.5, 6.0)
-                .zoom_2d(-0.05, 1.55, -0.05, 1.55, 0.6, 0.6, 0.3, 0.3)
-                .zoom_extra(|inset| {
-                    let mut text = Text::new();
-                    text.draw(0.3, 1.0, "HELLO");
-                    inset.add(&text);
-                })
-                .all(&mesh, "/tmp/gemlab/test_draw_works_qua12.svg")
-                .unwrap();
-        }
+        let mesh = Samples::block_2d_four_qua12();
+        let mut draw = Draw::new();
+        draw.show_cell_ids(true)
+            .show_point_ids(true)
+            .show_point_dots(true)
+            .set_range_2d(-0.5, 6.0, -0.5, 6.0)
+            .zoom_2d(-0.05, 1.55, -0.05, 1.55, 0.6, 0.6, 0.3, 0.3)
+            .zoom_extra(|inset| {
+                let mut text = Text::new();
+                text.draw(0.3, 1.0, "HELLO");
+                inset.add(&text);
+            })
+            .all(&mesh, "/tmp/gemlab/test_draw_works_qua12.svg")
+            .unwrap();
     }
 
     #[test]
     fn draw_works_qua16() {
-        if SAVE_FIGURE {
-            let mesh = Samples::block_2d_four_qua16();
-            let mut draw = Draw::new();
-            draw.show_cell_ids(true)
-                .show_point_ids(true)
-                .show_point_dots(true)
-                .all(&mesh, "/tmp/gemlab/test_draw_works_qua16.svg")
-                .unwrap();
-        }
+        let mesh = Samples::block_2d_four_qua16();
+        let mut draw = Draw::new();
+        draw.show_cell_ids(true)
+            .show_point_ids(true)
+            .show_point_dots(true)
+            .all(&mesh, "/tmp/gemlab/test_draw_works_qua16.svg")
+            .unwrap();
     }
 
     #[test]
     fn draw_works_qua17() {
-        if SAVE_FIGURE {
-            let mesh = Samples::block_2d_four_qua17();
-            let mut draw = Draw::new();
-            draw.show_cell_ids(true)
-                .show_point_ids(true)
-                .show_point_dots(true)
-                .all(&mesh, "/tmp/gemlab/test_draw_works_qua17.svg")
-                .unwrap();
-        }
+        let mesh = Samples::block_2d_four_qua17();
+        let mut draw = Draw::new();
+        draw.show_cell_ids(true)
+            .show_point_ids(true)
+            .show_point_dots(true)
+            .all(&mesh, "/tmp/gemlab/test_draw_works_qua17.svg")
+            .unwrap();
     }
 
     #[test]
     fn draw_works_mixed_2d() {
-        if SAVE_FIGURE {
-            let mesh = Samples::mixed_shapes_2d();
-            let mut draw = Draw::new();
-            draw.show_cell_ids(true)
-                .show_point_ids(true)
-                .show_point_dots(true)
-                .all(&mesh, "/tmp/gemlab/test_draw_works_mixed_2d.svg")
-                .unwrap();
-        }
+        let mesh = Samples::mixed_shapes_2d();
+        let mut draw = Draw::new();
+        draw.show_cell_ids(true)
+            .show_point_ids(true)
+            .show_point_dots(true)
+            .all(&mesh, "/tmp/gemlab/test_draw_works_mixed_2d.svg")
+            .unwrap();
+    }
+
+    #[test]
+    fn golden_two_qua4_book_style() {
+        assert_eq!(render_golden_two_qua4_book(), GOLDEN_TWO_QUA4_BOOK_MD5);
+    }
+
+    #[test]
+    #[ignore]
+    fn print_golden_two_qua4_book_md5() {
+        println!("{}", render_golden_two_qua4_book());
     }
 
     #[test]
