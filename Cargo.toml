@@ -1,9 +1,9 @@
 [package]
 name = "gemlab"
-version = "5.4.0"
+version = "5.5.0"
 edition = "2021"
 license = "MIT"
-description = "Geometry and meshes laboratory for finite element analyses"
+description = "Geometry, meshes, and numerical integration for finite element analyses"
 homepage = "https://github.com/cpmech/gemlab"
 repository = "https://github.com/cpmech/gemlab"
 documentation = "https://docs.rs/gemlab"
@@ -17,7 +17,7 @@ open_blas = ["russell_lab/open_blas"]
 intel_mkl = ["russell_lab/intel_mkl"]
 
 [dependencies]
-figsvg = { path = "../figsvg" }
+figsvg = { version = "0.1.0", path = "../figsvg" }
 postcard = { version = "1.1", features = ["use-std"] }
 russell_lab = "5.6"
 russell_stat = "5.6"
