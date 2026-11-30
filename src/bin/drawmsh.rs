@@ -1,4 +1,4 @@
-use gemlab::mesh::{Draw, Mesh};
+use gemlab::mesh::{Draw, Mesh, Style2D};
 use gemlab::StrError;
 use std::fs::File;
 use std::io::Read;
@@ -184,6 +184,12 @@ fn main() -> Result<(), StrError> {
     }
     if let Some(m_normal_vector_marker) = options.m_normal_vector_marker {
         draw.set_m_normal_vector_marker(m_normal_vector_marker);
+    }
+
+    // Use the diagnostic style for 2D meshes: cells are filled, ids are colored,
+    // and the drawing keeps its frame
+    if mesh.ndim == 2 {
+        draw.set_style_2d(Style2D::Diagnostic);
     }
 
     // Set camera for 3D meshes
