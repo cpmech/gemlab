@@ -921,6 +921,9 @@ impl<'a> Draw<'a> {
     }
 
     /// Draws edge markers
+    ///
+    /// **Note:** The 2D output of this method is drawn on the plotpy layers and is not part of
+    /// the 2D SVG written by [Draw::all], which renders onto the figsvg canvas.
     pub fn edge_markers(&mut self, features: &Features) -> Result<(), StrError> {
         let mesh = &features.mesh;
         let ndim = mesh.ndim;
@@ -1026,6 +1029,9 @@ impl<'a> Draw<'a> {
     }
 
     /// Draws normal vectors on boundary edges, faces, and shells
+    ///
+    /// **Note:** The 2D output of this method is drawn on the plotpy layers and is not part of
+    /// the 2D SVG written by [Draw::all], which renders onto the figsvg canvas.
     pub fn normal_vectors(&mut self, features: &Features) -> Result<(), StrError> {
         let ndim = features.mesh.ndim;
         let mut sum = 0.0;
@@ -1229,7 +1235,7 @@ impl<'a> Draw<'a> {
         Ok(())
     }
 
-    /// Configures the plot range
+    /// Configures the plot range (3D)
     fn config_plot_range(&mut self, mesh: &Mesh) {
         let (xmin, xmax) = mesh.get_limits();
         let dx = xmax[0] - xmin[0];
@@ -1237,21 +1243,16 @@ impl<'a> Draw<'a> {
         if dx > 0.0 && dy > 0.0 {
             let gx = self.m_range * dx;
             let gy = self.m_range * dy;
-            if mesh.ndim == 3 {
-                let dz = xmax[2] - xmin[2];
-                let gz = self.m_range * dz;
-                self.plot.set_range_3d(
-                    xmin[0] - gx,
-                    xmax[0] + gx,
-                    xmin[1] - gy,
-                    xmax[1] + gy,
-                    xmin[2] - gz,
-                    xmax[2] + gz,
-                );
-            } else {
-                self.plot
-                    .set_range(xmin[0] - gx, xmax[0] + gx, xmin[1] - gy, xmax[1] + gy);
-            }
+            let dz = xmax[2] - xmin[2];
+            let gz = self.m_range * dz;
+            self.plot.set_range_3d(
+                xmin[0] - gx,
+                xmax[0] + gx,
+                xmin[1] - gy,
+                xmax[1] + gy,
+                xmin[2] - gz,
+                xmax[2] + gz,
+            );
         }
     }
 
