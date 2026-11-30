@@ -42,7 +42,7 @@ fn drawmsh_draws_the_frame_of_a_2d_mesh() {
 /// orthographic renderer drew it
 ///
 /// The output is a figsvg document: a rounded-stroke path per visible edge, a
-/// dot per point, and no matplotlib markup from the retired plotpy path.
+/// dot per point, and no markup from the retired external renderer.
 #[test]
 fn drawmsh_renders_a_3d_mesh_on_the_figsvg_canvas() {
     let out_dir = Path::new("/tmp/gemlab");
@@ -67,7 +67,10 @@ fn drawmsh_renders_a_3d_mesh_on_the_figsvg_canvas() {
     let svg_path = out_dir.join(format!("{}.svg", stem));
     let svg = std::fs::read_to_string(&svg_path).unwrap();
     assert!(svg.starts_with("<svg"), "the SVG header is missing");
-    assert!(!svg.contains("matplotlib"), "the output still comes from plotpy");
+    assert!(
+        !svg.contains("matplotlib"),
+        "the output still comes from the retired external renderer"
+    );
     assert!(svg.contains("viewBox=\"0 0 800 600\""), "the default page is missing");
     assert!(
         svg.contains("stroke-linecap=\"round\""),

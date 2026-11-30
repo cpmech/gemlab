@@ -163,7 +163,7 @@ pub(crate) fn draw_frame(layout: &Layout, canvas: &mut Canvas) {
     }
 }
 
-/// Colour of the search lattice lines: the default plotpy canvas edge color.
+/// Colour of the search lattice lines: the default diagnostic canvas edge color.
 pub(crate) const LATTICE_LINE_COLOUR: &str = "#427ce5";
 
 /// Colour of the search lattice cell labels.
@@ -174,9 +174,9 @@ pub(crate) const LATTICE_LABEL_PX: f64 = 8.0;
 
 /// Draws a search lattice and, when asked, the ids of its cells.
 ///
-/// The geometry follows plotpy's `Canvas::draw_grid`: one line on each division and a
+/// The geometry follows the diagnostic lattice: one line on each division and a
 /// cell id at the centre of each cell, numbered along x first. Only the cell ids are
-/// drawn, because plotpy is always called with `with_point_ids = false`.
+/// drawn, because the lattice is always drawn with `with_point_ids = false`.
 pub(crate) fn draw_lattice(
     canvas: &mut Canvas,
     layout: &Layout,
@@ -514,7 +514,7 @@ pub(crate) fn edge_path(points: &[[f64; 2]], kind: GeoKind, canvas: &mut Canvas,
 
 /// Builds the path commands for a linear or curved edge.
 ///
-/// The formulas are the ones used by the plotpy renderer: a quadratic edge
+/// The formulas are the ones used by the curved-edge renderer: a quadratic edge
 /// has the control point `q = (-a - b + 4c) / 2`; a cubic edge has
 /// `qc = (-5a + 2b + 18c - 9d) / 6` and `qd = (2a - 5b - 9c + 18d) / 6`.
 /// A quartic edge is first interpolated to a cubic at `xi = -1/3` and

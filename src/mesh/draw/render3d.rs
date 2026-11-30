@@ -57,10 +57,10 @@ const CUT_BOOK_FILL: Colour = Colour::new(0xee, 0xf2, 0xf7);
 /// Fill of the node markers.
 const NODE_INK: Colour = Colour::new(0x1f, 0x29, 0x37);
 
-/// Stroke of the normal-vector arrows, matching the plotpy layer.
+/// Stroke of the normal-vector arrows, matching the diagnostic layers.
 const NORMAL_INK: Colour = Colour::new(0xf4, 0x00, 0xf4);
 
-/// Stroke of the boundary-edge layer, matching the plotpy layer.
+/// Stroke of the boundary-edge layer, matching the diagnostic layers.
 const BOUNDARY_INK: Colour = Colour::new(0x00, 0x1a, 0x9e);
 
 /// Colour of the floor grid in the book style.
