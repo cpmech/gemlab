@@ -1,0 +1,292 @@
+//! Styles and SVG path construction for the 2D renderer.
+
+use crate::shapes::{GeoKind, Lin5};
+use figsvg::{Canvas, Colour, Stroke, HAIRLINE_PX, MEDIUM_PX};
+use russell_lab::Vector;
+
+/// Style of the 2D mesh drawing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style2D {
+    /// Book style: black ink, no fills, thin edges.
+    #[default]
+    Book,
+
+    /// Diagnostic style: colored cells, ids, and a labeled frame.
+    Diagnostic,
+}
+
+/// One command of a linear or curved edge path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum CurveCommand {
+    /// Start a new subpath.
+    Move([f64; 2]),
+    /// Add a straight segment.
+    Line([f64; 2]),
+    /// Add a quadratic Bezier segment.
+    Quadratic { ctrl: [f64; 2], end: [f64; 2] },
+    /// Add a cubic Bezier segment.
+    Cubic {
+        ctrl1: [f64; 2],
+        ctrl2: [f64; 2],
+        end: [f64; 2],
+    },
+}
+
+/// Returns the stroke used for a mesh edge in the given style.
+pub(crate) fn edge_stroke(style: Style2D, boundary: bool) -> Stroke {
+    match style {
+        Style2D::Book => {
+            if boundary {
+                Stroke::medium()
+            } else {
+                Stroke::hairline()
+            }
+        }
+        Style2D::Diagnostic => Stroke {
+            width: if boundary { MEDIUM_PX } else { HAIRLINE_PX },
+            colour: Colour::new(0x00, 0x55, 0xd4),
+            dash: None,
+        },
+    }
+}
+
+/// Draws one edge with the stroke preset of the given style.
+pub(crate) fn draw_edge(points: &[[f64; 2]], kind: GeoKind, boundary: bool, style: Style2D, canvas: &mut Canvas) {
+    let stroke = edge_stroke(style, boundary);
+    edge_path(points, kind, canvas, &stroke);
+}
+
+/// Appends the SVG path for a linear or curved edge.
+///
+/// The points are page coordinates in the order of the edge control nodes.
+/// Linear edges use `M` and `L`; quadratic and cubic edges use `Q` and `C`.
+pub(crate) fn edge_path(points: &[[f64; 2]], kind: GeoKind, canvas: &mut Canvas, stroke: &Stroke) {
+    let commands = curve_commands(points, kind);
+    if commands.is_empty() {
+        return;
+    }
+    let mut data = String::new();
+    for command in commands {
+        match command {
+            CurveCommand::Move(p) => {
+                data.push_str(&format!("M {} {}", number(p[0]), number(p[1])));
+            }
+            CurveCommand::Line(p) => {
+                data.push_str(&format!(" L {} {}", number(p[0]), number(p[1])));
+            }
+            CurveCommand::Quadratic { ctrl, end } => {
+                data.push_str(&format!(
+                    " Q {} {} {} {}",
+                    number(ctrl[0]),
+                    number(ctrl[1]),
+                    number(end[0]),
+                    number(end[1])
+                ));
+            }
+            CurveCommand::Cubic { ctrl1, ctrl2, end } => {
+                data.push_str(&format!(
+                    " C {} {} {} {} {} {}",
+                    number(ctrl1[0]),
+                    number(ctrl1[1]),
+                    number(ctrl2[0]),
+                    number(ctrl2[1]),
+                    number(end[0]),
+                    number(end[1])
+                ));
+            }
+        }
+    }
+    canvas.path(&data, stroke, None);
+}
+
+/// Builds the path commands for a linear or curved edge.
+///
+/// The formulas are the ones used by the plotpy renderer: a quadratic edge
+/// has the control point `q = (-a - b + 4c) / 2`; a cubic edge has
+/// `qc = (-5a + 2b + 18c - 9d) / 6` and `qd = (2a - 5b - 9c + 18d) / 6`.
+/// A quartic edge is first interpolated to a cubic at `xi = -1/3` and
+/// `xi = +1/3`, then converted with the same cubic formulas.
+pub(crate) fn curve_commands(points: &[[f64; 2]], kind: GeoKind) -> Vec<CurveCommand> {
+    match kind {
+        GeoKind::Lin2 => {
+            if points.len() < 2 {
+                return Vec::new();
+            }
+            vec![CurveCommand::Move(points[0]), CurveCommand::Line(points[1])]
+        }
+        GeoKind::Lin3 => {
+            if points.len() < 3 {
+                return Vec::new();
+            }
+            let [a, b, c] = [points[0], points[1], points[2]];
+            let q = [(-a[0] - b[0] + 4.0 * c[0]) / 2.0, (-a[1] - b[1] + 4.0 * c[1]) / 2.0];
+            vec![CurveCommand::Move(a), CurveCommand::Quadratic { ctrl: q, end: b }]
+        }
+        GeoKind::Lin4 => {
+            if points.len() < 4 {
+                return Vec::new();
+            }
+            vec![
+                CurveCommand::Move(points[0]),
+                cubic_command(points[0], points[1], points[2], points[3]),
+            ]
+        }
+        GeoKind::Lin5 => {
+            if points.len() < 5 {
+                return Vec::new();
+            }
+            let a = points[0];
+            let b = points[1];
+            let c = interpolate_lin5(points, -1.0 / 3.0);
+            let d = interpolate_lin5(points, 1.0 / 3.0);
+            vec![CurveCommand::Move(a), cubic_command(a, b, c, d)]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Returns a cubic Bezier command for the four control values.
+fn cubic_command(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> CurveCommand {
+    let ctrl1 = [
+        (-5.0 * a[0] + 2.0 * b[0] + 18.0 * c[0] - 9.0 * d[0]) / 6.0,
+        (-5.0 * a[1] + 2.0 * b[1] + 18.0 * c[1] - 9.0 * d[1]) / 6.0,
+    ];
+    let ctrl2 = [
+        (2.0 * a[0] - 5.0 * b[0] - 9.0 * c[0] + 18.0 * d[0]) / 6.0,
+        (2.0 * a[1] - 5.0 * b[1] - 9.0 * c[1] + 18.0 * d[1]) / 6.0,
+    ];
+    CurveCommand::Cubic { ctrl1, ctrl2, end: b }
+}
+
+/// Interpolates a quartic edge at the reference coordinate `r`.
+fn interpolate_lin5(points: &[[f64; 2]], r: f64) -> [f64; 2] {
+    let mut interp = Vector::new(5);
+    Lin5::calc_interp(&mut interp, &[r]);
+    let mut x = [0.0; 2];
+    for k in 0..5 {
+        for i in 0..2 {
+            x[i] += points[k][i] * interp[k];
+        }
+    }
+    x
+}
+
+/// Formats a number for SVG path data, trimming trailing zeros.
+fn number(value: f64) -> String {
+    if !value.is_finite() {
+        return "0".to_string();
+    }
+    let mut text = format!("{value:.3}");
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    if text == "-0" {
+        "0".to_string()
+    } else {
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use figsvg::Canvas;
+
+    #[test]
+    fn linear_and_quadratic_paths_are_written() {
+        let mut canvas = Canvas::new(100.0, 100.0);
+        edge_path(
+            &[[1.0, 2.0], [10.0, 2.0]],
+            GeoKind::Lin2,
+            &mut canvas,
+            &Stroke::hairline(),
+        );
+        edge_path(
+            &[[0.0, 0.0], [10.0, 0.0], [5.0, 5.0]],
+            GeoKind::Lin3,
+            &mut canvas,
+            &Stroke::hairline(),
+        );
+        let svg = canvas.finish();
+        assert!(svg.contains("d=\"M 1 2 L 10 2\""));
+        assert!(svg.contains("d=\"M 0 0 Q 5 10 10 0\""));
+        assert!(svg.contains("stroke-width=\"0.53\""));
+        assert!(svg.contains("fill=\"none\""));
+    }
+
+    #[test]
+    fn cubic_paths_are_written() {
+        let mut canvas = Canvas::new(100.0, 100.0);
+        edge_path(
+            &[[0.0, 0.0], [10.0, 0.0], [3.0, 0.0], [7.0, 0.0]],
+            GeoKind::Lin4,
+            &mut canvas,
+            &Stroke::medium(),
+        );
+        let svg = canvas.finish();
+        assert!(svg.contains("d=\"M 0 0 C 1.833 0 8.167 0 10 0\""));
+        assert!(svg.contains("stroke-width=\"0.93\""));
+    }
+
+    #[test]
+    fn quartic_paths_are_interpolated_to_cubics() {
+        let mut canvas = Canvas::new(100.0, 100.0);
+        edge_path(
+            &[[0.0, 0.0], [10.0, 0.0], [5.0, 0.0], [2.5, 0.0], [7.5, 0.0]],
+            GeoKind::Lin5,
+            &mut canvas,
+            &Stroke::hairline(),
+        );
+        let svg = canvas.finish();
+        assert!(svg.contains("d=\"M 0 0 C 3.333 0 6.667 0 10 0\""));
+    }
+
+    #[test]
+    fn unsupported_or_short_edges_draw_nothing() {
+        let mut canvas = Canvas::new(100.0, 100.0);
+        edge_path(&[[0.0, 0.0]], GeoKind::Lin2, &mut canvas, &Stroke::hairline());
+        edge_path(
+            &[[0.0, 0.0], [1.0, 0.0]],
+            GeoKind::Lin3,
+            &mut canvas,
+            &Stroke::hairline(),
+        );
+        edge_path(
+            &[[0.0, 0.0], [1.0, 0.0]],
+            GeoKind::Tri3,
+            &mut canvas,
+            &Stroke::hairline(),
+        );
+        let svg = canvas.finish();
+        assert!(!svg.contains("<path"));
+    }
+
+    #[test]
+    fn style_presets_select_widths_and_colors() {
+        let book_boundary = edge_stroke(Style2D::Book, true);
+        assert_eq!(book_boundary.width, MEDIUM_PX);
+        assert_eq!(book_boundary.colour, Colour::BLACK);
+        let book_interior = edge_stroke(Style2D::Book, false);
+        assert_eq!(book_interior.width, HAIRLINE_PX);
+        let diagnostic = edge_stroke(Style2D::Diagnostic, true);
+        assert_eq!(diagnostic.colour, Colour::new(0x00, 0x55, 0xd4));
+    }
+
+    #[test]
+    fn draw_edge_uses_the_style_stroke() {
+        let mut canvas = Canvas::new(100.0, 100.0);
+        draw_edge(
+            &[[0.0, 0.0], [10.0, 0.0]],
+            GeoKind::Lin2,
+            false,
+            Style2D::Book,
+            &mut canvas,
+        );
+        let svg = canvas.finish();
+        assert!(svg.contains("d=\"M 0 0 L 10 0\""));
+        assert!(svg.contains("stroke-width=\"0.53\""));
+    }
+}

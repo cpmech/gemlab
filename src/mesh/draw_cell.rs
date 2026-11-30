@@ -1,9 +1,8 @@
+use super::draw::canvas2d::{curve_commands, CurveCommand};
 use super::{CellId, Mesh, PointId};
-use crate::shapes::{GeoKind, Scratchpad};
+use crate::shapes::GeoKind;
 use crate::StrError;
 use plotpy::{Canvas, PolyCode};
-use russell_lab::math::ONE_BY_3;
-use russell_tensor::Tensor1;
 
 impl Mesh {
     /// Draws the boundaries of a single cell by using the associated Lin type
@@ -158,19 +157,47 @@ impl Mesh {
     fn add_curve(&self, canvas: &mut Canvas, lin_kind: GeoKind, lin_points: &[PointId], begin: bool, end: bool) {
         let pp = &self.points;
         let ii = lin_points;
-        let mut x = Tensor1::new();
-        match lin_kind {
-            GeoKind::Lin2 => {
-                if self.ndim == 2 {
-                    if begin {
-                        canvas.polycurve_begin();
-                        canvas.polycurve_add(pp[ii[0]].coords[0], pp[ii[0]].coords[1], PolyCode::MoveTo);
+        if self.ndim == 2 {
+            let points: Vec<[f64; 2]> = ii.iter().map(|&id| [pp[id].coords[0], pp[id].coords[1]]).collect();
+            let commands = curve_commands(&points, lin_kind);
+            if commands.is_empty() {
+                panic!("INTERNAL ERROR: lin_kind is not Lin");
+            }
+            if begin {
+                canvas.polycurve_begin();
+            }
+            for (index, command) in commands.into_iter().enumerate() {
+                if index == 0 && !begin {
+                    continue;
+                }
+                match command {
+                    CurveCommand::Move(p) => {
+                        canvas.polycurve_add(p[0], p[1], PolyCode::MoveTo);
                     }
-                    canvas.polycurve_add(pp[ii[1]].coords[0], pp[ii[1]].coords[1], PolyCode::LineTo);
-                    if end {
-                        canvas.polycurve_end(false);
+                    CurveCommand::Line(p) => {
+                        canvas.polycurve_add(p[0], p[1], PolyCode::LineTo);
                     }
-                } else {
+                    CurveCommand::Quadratic { ctrl, end } => {
+                        canvas.polycurve_add(ctrl[0], ctrl[1], PolyCode::Curve3).polycurve_add(
+                            end[0],
+                            end[1],
+                            PolyCode::Curve3,
+                        );
+                    }
+                    CurveCommand::Cubic { ctrl1, ctrl2, end } => {
+                        canvas
+                            .polycurve_add(ctrl1[0], ctrl1[1], PolyCode::Curve4)
+                            .polycurve_add(ctrl2[0], ctrl2[1], PolyCode::Curve4)
+                            .polycurve_add(end[0], end[1], PolyCode::Curve4);
+                    }
+                }
+            }
+            if end {
+                canvas.polycurve_end(false);
+            }
+        } else {
+            match lin_kind {
+                GeoKind::Lin2 => {
                     if begin {
                         canvas.polyline_3d_begin();
                         canvas.polyline_3d_add(pp[ii[0]].coords[0], pp[ii[0]].coords[1], pp[ii[0]].coords[2]);
@@ -180,27 +207,7 @@ impl Mesh {
                         canvas.polyline_3d_end();
                     }
                 }
-            }
-            GeoKind::Lin3 => {
-                if self.ndim == 2 {
-                    // add poly-curve points or control points (q..) for quadratic Bezier
-                    // (see file bezier-curves-math.pdf under data/derivations)
-                    let (xa, ya) = (pp[ii[0]].coords[0], pp[ii[0]].coords[1]);
-                    let (xb, yb) = (pp[ii[1]].coords[0], pp[ii[1]].coords[1]);
-                    let (xc, yc) = (pp[ii[2]].coords[0], pp[ii[2]].coords[1]);
-                    let qx = (-xa - xb + 4.0 * xc) / 2.0;
-                    let qy = (-ya - yb + 4.0 * yc) / 2.0;
-                    if begin {
-                        canvas.polycurve_begin();
-                        canvas.polycurve_add(xa, ya, PolyCode::MoveTo);
-                    }
-                    canvas
-                        .polycurve_add(qx, qy, PolyCode::Curve3)
-                        .polycurve_add(xb, yb, PolyCode::Curve3);
-                    if end {
-                        canvas.polycurve_end(false);
-                    }
-                } else {
+                GeoKind::Lin3 => {
                     if begin {
                         canvas.polyline_3d_begin();
                         canvas.polyline_3d_add(pp[ii[0]].coords[0], pp[ii[0]].coords[1], pp[ii[0]].coords[2]);
@@ -212,31 +219,7 @@ impl Mesh {
                         canvas.polyline_3d_end();
                     }
                 }
-            }
-            GeoKind::Lin4 => {
-                if self.ndim == 2 {
-                    // add poly-curve points or control points (q..) for cubic Bezier
-                    // (see file bezier-curves-math.pdf under data/derivations)
-                    let (xa, ya) = (pp[ii[0]].coords[0], pp[ii[0]].coords[1]);
-                    let (xb, yb) = (pp[ii[1]].coords[0], pp[ii[1]].coords[1]);
-                    let (xc, yc) = (pp[ii[2]].coords[0], pp[ii[2]].coords[1]);
-                    let (xd, yd) = (pp[ii[3]].coords[0], pp[ii[3]].coords[1]);
-                    let qcx = (-5.0 * xa + 2.0 * xb + 18.0 * xc - 9.0 * xd) / 6.0;
-                    let qcy = (-5.0 * ya + 2.0 * yb + 18.0 * yc - 9.0 * yd) / 6.0;
-                    let qdx = (2.0 * xa - 5.0 * xb - 9.0 * xc + 18.0 * xd) / 6.0;
-                    let qdy = (2.0 * ya - 5.0 * yb - 9.0 * yc + 18.0 * yd) / 6.0;
-                    if begin {
-                        canvas.polycurve_begin();
-                        canvas.polycurve_add(xa, ya, PolyCode::MoveTo);
-                    }
-                    canvas
-                        .polycurve_add(qcx, qcy, PolyCode::Curve4)
-                        .polycurve_add(qdx, qdy, PolyCode::Curve4)
-                        .polycurve_add(xb, yb, PolyCode::Curve4);
-                    if end {
-                        canvas.polycurve_end(false);
-                    }
-                } else {
+                GeoKind::Lin4 => {
                     if begin {
                         canvas.polyline_3d_begin();
                         canvas.polyline_3d_add(pp[ii[0]].coords[0], pp[ii[0]].coords[1], pp[ii[0]].coords[2]);
@@ -249,40 +232,7 @@ impl Mesh {
                         canvas.polyline_3d_end();
                     }
                 }
-            }
-            GeoKind::Lin5 => {
-                if self.ndim == 2 {
-                    // add poly-curve points or control points (q..) for cubic Bezier
-                    // (see file bezier-curves-math.pdf under data/derivations)
-                    // in this case, we have to interpolate the Lin5 to make it a Lin4
-                    let mut pad = Scratchpad::new(self.ndim, lin_kind).unwrap();
-                    for m in 0..lin_points.len() {
-                        for j in 0..self.ndim {
-                            pad.set_xx(m, j, pp[ii[m]].coords[j]);
-                        }
-                    }
-                    let (xa, ya) = (pp[ii[0]].coords[0], pp[ii[0]].coords[1]);
-                    let (xb, yb) = (pp[ii[1]].coords[0], pp[ii[1]].coords[1]);
-                    pad.calc_coords(&mut x, &[-ONE_BY_3, 0.0]).unwrap();
-                    let (xc, yc) = (x.get(0), x.get(1));
-                    pad.calc_coords(&mut x, &[ONE_BY_3, 0.0]).unwrap();
-                    let (xd, yd) = (x.get(0), x.get(1));
-                    let qcx = (-5.0 * xa + 2.0 * xb + 18.0 * xc - 9.0 * xd) / 6.0;
-                    let qcy = (-5.0 * ya + 2.0 * yb + 18.0 * yc - 9.0 * yd) / 6.0;
-                    let qdx = (2.0 * xa - 5.0 * xb - 9.0 * xc + 18.0 * xd) / 6.0;
-                    let qdy = (2.0 * ya - 5.0 * yb - 9.0 * yc + 18.0 * yd) / 6.0;
-                    if begin {
-                        canvas.polycurve_begin();
-                        canvas.polycurve_add(xa, ya, PolyCode::MoveTo);
-                    }
-                    canvas
-                        .polycurve_add(qcx, qcy, PolyCode::Curve4)
-                        .polycurve_add(qdx, qdy, PolyCode::Curve4)
-                        .polycurve_add(xb, yb, PolyCode::Curve4);
-                    if end {
-                        canvas.polycurve_end(false);
-                    }
-                } else {
+                GeoKind::Lin5 => {
                     if begin {
                         canvas.polyline_3d_begin();
                         canvas.polyline_3d_add(pp[ii[0]].coords[0], pp[ii[0]].coords[1], pp[ii[0]].coords[2]);
@@ -296,8 +246,8 @@ impl Mesh {
                         canvas.polyline_3d_end();
                     }
                 }
+                _ => panic!("INTERNAL ERROR: lin_kind is not Lin"),
             }
-            _ => panic!("INTERNAL ERROR: lin_kind is not Lin"),
         }
     }
 }
@@ -316,5 +266,22 @@ mod tests {
         let mesh = Samples::one_lin2();
         let mut canvas = Canvas::new();
         mesh.add_curve(&mut canvas, GeoKind::Tri3, &[], true, true);
+    }
+
+    #[test]
+    fn draw_cell_2d_covers_all_curve_kinds() {
+        for mesh in [Samples::lin_cells(), Samples::tri_cells(), Samples::qua_cells()] {
+            let mut canvas = Canvas::new();
+            for cell_id in 0..mesh.cells.len() {
+                mesh.draw_cell(&mut canvas, cell_id).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn draw_cell_catches_out_of_range_ids() {
+        let mesh = Samples::one_lin2();
+        let mut canvas = Canvas::new();
+        assert_eq!(mesh.draw_cell(&mut canvas, 1).err(), Some("cell_id is out-of-range"));
     }
 }

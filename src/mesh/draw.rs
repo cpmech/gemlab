@@ -1,5 +1,7 @@
+pub(crate) mod canvas2d;
 mod viewport;
 
+pub use canvas2d::Style2D;
 pub use viewport::Layout;
 
 use super::{Features, Mesh};
