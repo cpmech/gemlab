@@ -89,8 +89,8 @@ pub struct Draw<'a> {
 
     /// Canvas to draw the glyph indicating the X-Y-Z directions in 3D plots
     ///
-    /// The plotpy glyph is kept until the retired plotpy 3D path is removed; the
-    /// figsvg 3D renderer draws its own triad.
+    /// Belongs to the plotpy 3D path, which the figsvg 3D renderer replaces; the
+    /// figsvg renderer draws its own triad.
     #[allow(dead_code)]
     canvas_glyph_3d: PlotCanvas,
 
@@ -585,8 +585,8 @@ impl<'a> Draw<'a> {
 
     /// View the figure interactively in a window
     ///
-    /// **Note:** this flag belonged to the retired plotpy 3D path; the figsvg
-    /// renderers always write the file and never open a window.
+    /// **Note:** this flag belongs to the plotpy 3D path; the figsvg renderers
+    /// always write the file and never open a window.
     pub fn set_view_flag(&mut self, value: bool) -> &mut Self {
         self.view = value;
         self
@@ -731,10 +731,10 @@ impl<'a> Draw<'a> {
 
     /// Sets a callback function to perform extra drawing on the 3D plot area
     ///
-    /// **Note:** this callback belongs to the retired plotpy 3D path and no longer
-    /// affects [Draw::all]; use [set_annotation](Self::set_annotation) for the
-    /// figsvg 2D canvas and [set_annotation_3d](Self::set_annotation_3d) for the
-    /// figsvg 3D canvas.
+    /// **Note:** this callback belongs to the plotpy 3D path and does not affect
+    /// [Draw::all]; use [set_annotation](Self::set_annotation) for the figsvg 2D
+    /// canvas and [set_annotation_3d](Self::set_annotation_3d) for the figsvg 3D
+    /// canvas.
     ///
     /// Default: `None`
     ///
@@ -838,8 +838,8 @@ impl<'a> Draw<'a> {
     ///
     /// Default: `None`
     ///
-    /// **Note:** This callback belongs to the retired plotpy 3D path; the figsvg 2D
-    /// renderer draws the inset without it, so it is ignored.
+    /// **Note:** This callback belongs to the plotpy 3D path; the figsvg renderers
+    /// draw without it, so it is ignored.
     ///
     /// The function is `|inset| {}` where:
     ///
@@ -1314,7 +1314,7 @@ impl<'a> Draw<'a> {
 
     /// Configures the plot range (3D)
     ///
-    /// The plotpy path is kept until it is removed; [Draw::all] no longer uses it.
+    /// Belongs to the plotpy 3D path; [Draw::all] does not use it.
     #[allow(dead_code)]
     fn config_plot_range(&mut self, mesh: &Mesh) {
         let (xmin, xmax) = mesh.get_limits();

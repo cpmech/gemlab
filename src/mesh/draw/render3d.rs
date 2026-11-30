@@ -1365,7 +1365,7 @@ fn draw_scene(
     opts: &RenderOptions,
     canvas: &mut Canvas,
 ) {
-    // opaque page: the figur svg canvas has no background of its own
+    // opaque page: the figsvg canvas has no background of its own
     canvas.rect(
         0.0,
         0.0,
@@ -1450,7 +1450,7 @@ fn draw_scene(
         draw_edge_markers(canvas, camera, mesh, opts.style, scene.cut);
     }
     if opts.layers.cell_ids {
-        draw_cell_ids(canvas, camera, mesh, opts);
+        draw_cell_ids(canvas, camera, mesh, opts, scene.cut);
     }
     if opts.layers.point_dots {
         draw_point_dots(canvas, camera, mesh, opts.style, scene.cut);
@@ -1580,6 +1580,9 @@ fn draw_face_markers(
             continue;
         };
         let face = &scene.faces[index];
+        if hidden_by_cut(scene.cut, &face.points) {
+            continue;
+        }
         let Some(centre) = centroid(&face.points) else {
             continue;
         };
@@ -1616,7 +1619,7 @@ fn draw_edge_markers(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, style:
 }
 
 /// Draws the id of every cell at its projected centre.
-fn draw_cell_ids(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, opts: &RenderOptions) {
+fn draw_cell_ids(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, opts: &RenderOptions, cut: Option<CutPlane>) {
     let (size, colour) = cell_label(opts.style);
     for cell in &mesh.cells {
         let count = cell.points.len();
@@ -1666,6 +1669,11 @@ fn draw_cell_ids(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, opts: &Ren
         } else {
             for k in 0..3 {
                 centre[k] /= count as f64;
+            }
+        }
+        if let Some(plane) = cut {
+            if plane.side(centre) > plane.eps {
+                continue;
             }
         }
         let at = camera.map(centre);
