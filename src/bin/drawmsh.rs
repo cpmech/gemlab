@@ -72,10 +72,6 @@ struct Options {
     #[structopt(short, long)]
     height: Option<f64>,
 
-    /// View the figure interactively in a window (also saves SVG file)
-    #[structopt(short = "V", long)]
-    view: bool,
-
     /// Multiplier for drawing area range
     #[structopt(long)]
     m_range: Option<f64>,
@@ -167,8 +163,7 @@ fn main() -> Result<(), StrError> {
         .show_face_markers(options.face_markers)
         .show_normal_vectors(options.normals)
         .show_boundary_edges_3d(options.boundary_edges)
-        .show_boundary_faces(options.boundary_faces)
-        .set_view_flag(options.view);
+        .show_boundary_faces(options.boundary_faces);
 
     // Set figure size
     if options.width.is_some() || options.height.is_some() {

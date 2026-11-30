@@ -13,23 +13,18 @@ use super::canvas2d::{
     EDGE_MARKER_PX,
 };
 use super::{Features, Mesh};
-use crate::mesh::Triangulation;
-use crate::shapes::{GeoClass, GeoKind, Scratchpad};
+use crate::shapes::Scratchpad;
 use crate::StrError;
 use figsvg::{
     Anchor as FigAnchor, Canvas as FigCanvas, Colour as FigColour, Stroke as FigStroke, Transform as FigTransform,
 };
-use plotpy::{Canvas as PlotCanvas, Curve, InsetAxes, Plot, Text};
 use russell_lab::math::PI;
-use russell_lab::{sort2, sort4, Vector};
+use russell_lab::sort2;
 use russell_tensor::Tensor1;
 use std::ffi::OsStr;
 
 /// Implements functions to draw cells, edges, and faces or the whole mesh
 pub struct Draw<'a> {
-    /// The plotpy structure to draw figures (plots)
-    plot: Plot,
-
     /// Multiplier used to set the drawing area range
     m_range: f64,
 
@@ -41,58 +36,6 @@ pub struct Draw<'a> {
 
     /// Multiplier to scale the length of the normal vectors for markers
     m_normal_vector_marker: f64,
-
-    /// Canvas to draw edges
-    canvas_edges: PlotCanvas,
-
-    /// Canvas to draw points (dot indicators)
-    canvas_point_dots: Curve,
-
-    /// Canvas to draw point ids
-    canvas_point_ids: Text,
-
-    /// Canvas to draw cell ids
-    canvas_cell_ids: Text,
-
-    /// Canvas to draw cells
-    canvas_cells: PlotCanvas,
-
-    /// Canvas to draw lin cells
-    canvas_lin_cells: PlotCanvas,
-
-    /// Canvas to draw shells (triangles and quadrilaterals in 3D)
-    canvas_shells: PlotCanvas,
-
-    /// Canvas to draw edge markers
-    canvas_edge_markers: Text,
-
-    /// Canvas to draw face markers lines
-    canvas_edge_markers_lines: PlotCanvas,
-
-    /// Canvas to draw face markers
-    canvas_face_markers: Text,
-
-    /// Canvas to draw face markers lines
-    canvas_face_markers_lines: PlotCanvas,
-
-    /// Canvas to draw normal vectors (2D)
-    canvas_normals_2d: PlotCanvas,
-
-    /// Canvas to draw normal vectors (3D)
-    canvas_normals_3d: PlotCanvas,
-
-    /// Canvas to draw boundary edges in 3D
-    canvas_boundary_edges_3d: PlotCanvas,
-
-    /// Canvas to draw boundary faces (3D)
-    canvas_boundary_faces: PlotCanvas,
-
-    /// Canvas to draw the glyph indicating the X-Y-Z directions in 3D plots
-    ///
-    /// Belongs to the plotpy 3D path, which the figsvg 3D renderer replaces; the
-    /// figsvg renderer draws its own triad.
-    #[allow(dead_code)]
-    canvas_glyph_3d: PlotCanvas,
 
     /// Shows cells (wireframe in 3D)
     show_cells: bool,
@@ -130,9 +73,6 @@ pub struct Draw<'a> {
     /// Shows the glyph indicating the X-Y-Z directions in 3D plots
     show_glyph_3d: bool,
 
-    /// View the figure interactively in a window
-    view: bool,
-
     /// Generates the plot without equal axes
     unequal_exes: bool,
 
@@ -162,16 +102,6 @@ pub struct Draw<'a> {
 
     /// Specifies the figure size in points
     size: Option<(f64, f64)>,
-
-    /// Holds a (callback) function to perform some extra drawing on the plot area
-    ///
-    /// This callback belongs to the plotpy 3D path.
-    ///
-    /// The function is `|plot, before| {}` where:
-    ///
-    /// * `plot` -- the `plot` reference that can be used perform some extra drawings.
-    /// * `before` -- **true** indicates that the callback function is being called before all other drawing functions.
-    extra: Option<Box<dyn Fn(&mut Plot, bool) + 'a>>,
 
     /// Style of the figsvg 2D renderer
     style_2d: Style2D,
@@ -213,134 +143,16 @@ pub struct Draw<'a> {
     ///
     /// Holds `(color, alpha, linewidth)` for the zoom indicator.
     zoom_indicator_config: (String, f64, f64),
-
-    /// Holds a (callback) function to perform some extra drawing on the zoom area
-    ///
-    /// The function is `|inset| {}` where:
-    ///
-    /// * `inset` -- Is the InsetAxes reference for further configuration
-    zoom_extra: Option<Box<dyn Fn(&mut InsetAxes) + 'a>>,
 }
 
 impl<'a> Draw<'a> {
     /// Allocates a new instance
     pub fn new() -> Self {
-        let mut canvas_edges = PlotCanvas::new();
-        let mut canvas_point_dots = Curve::new();
-        let mut canvas_point_ids = Text::new();
-        let mut canvas_cell_ids = Text::new();
-        let mut canvas_cells = PlotCanvas::new();
-        let mut canvas_lin_cells = PlotCanvas::new();
-        let mut canvas_shells = PlotCanvas::new();
-        let mut canvas_edge_markers = Text::new();
-        let mut canvas_edge_markers_lines = PlotCanvas::new();
-        let mut canvas_face_markers = Text::new();
-        let mut canvas_face_markers_lines = PlotCanvas::new();
-        let mut canvas_normals_2d = PlotCanvas::new();
-        let mut canvas_normals_3d = PlotCanvas::new();
-        let mut canvas_boundary_edges_3d = PlotCanvas::new();
-        let mut canvas_boundary_faces = PlotCanvas::new();
-        let canvas_glyph_3d = PlotCanvas::new();
-        canvas_edges
-            .set_face_color("None")
-            .set_line_width(1.0)
-            .set_edge_color("#2440cd");
-        canvas_point_dots
-            .set_marker_color("black")
-            .set_marker_line_color("white")
-            .set_marker_style("o")
-            .set_line_style("None");
-        canvas_point_ids
-            .set_extra("clip_on=True")
-            .set_color("red")
-            .set_fontsize(7.0)
-            .set_align_horizontal("center")
-            .set_align_vertical("center")
-            .set_bbox(true)
-            .set_bbox_facecolor("white")
-            .set_bbox_edgecolor("None")
-            .set_bbox_style("round,pad=0.15");
-        canvas_cell_ids
-            .set_extra("clip_on=True")
-            .set_color("#22971f")
-            .set_fontsize(8.0)
-            .set_align_horizontal("center")
-            .set_align_vertical("center")
-            .set_bbox(true)
-            .set_bbox_facecolor("white")
-            .set_bbox_edgecolor("None")
-            .set_bbox_style("square,pad=0.15");
-        canvas_cells
-            .set_face_color("#e3f3ff")
-            .set_edge_color("#0055d4")
-            .set_line_width(1.0);
-        canvas_lin_cells
-            .set_face_color("None")
-            .set_edge_color("#cd0000")
-            .set_line_width(2.0);
-        canvas_shells
-            .set_edge_color("None")
-            .set_face_color("#32b31880")
-            .set_line_width(1.0);
-        canvas_edge_markers
-            .set_color("#000000ff")
-            .set_fontsize(9.0)
-            .set_align_horizontal("center")
-            .set_align_vertical("center")
-            .set_bbox(true)
-            .set_bbox_facecolor("#fff0a3ff")
-            .set_bbox_edgecolor("black")
-            .set_bbox_style("square,pad=0.15");
-        canvas_edge_markers_lines
-            .set_edge_color("#000000ff")
-            .set_line_width(1.0);
-        canvas_face_markers
-            .set_color("#000000ff")
-            .set_fontsize(9.0)
-            .set_align_horizontal("center")
-            .set_align_vertical("center")
-            .set_bbox(true)
-            .set_bbox_facecolor("#aaffb5ff")
-            .set_bbox_edgecolor("black")
-            .set_bbox_style("square,pad=0.15");
-        canvas_face_markers_lines
-            .set_face_color("None")
-            .set_edge_color("#000000ff")
-            .set_line_width(1.0);
-        canvas_normals_2d
-            .set_face_color("None")
-            .set_edge_color("#f400f4ff")
-            .set_line_width(2.0)
-            .set_arrow_scale(5.0)
-            .set_arrow_style("->");
-        canvas_normals_3d
-            .set_face_color("None")
-            .set_edge_color("#f400f4ff")
-            .set_line_width(2.0);
-        canvas_boundary_edges_3d.set_edge_color("#001a9eff").set_line_width(2.0);
-        canvas_boundary_faces.set_edge_color("None").set_face_color("#0095ff80");
         Draw {
-            plot: Plot::new(),
             m_range: 0.2,
             tol_edge_marker: 1e-3,
             m_normal_vector: 0.05,
             m_normal_vector_marker: 0.1,
-            canvas_edges,
-            canvas_point_dots,
-            canvas_point_ids,
-            canvas_cell_ids,
-            canvas_cells,
-            canvas_lin_cells,
-            canvas_shells,
-            canvas_edge_markers,
-            canvas_edge_markers_lines,
-            canvas_face_markers,
-            canvas_face_markers_lines,
-            canvas_normals_2d,
-            canvas_normals_3d,
-            canvas_boundary_edges_3d,
-            canvas_boundary_faces,
-            canvas_glyph_3d,
             show_cells: true,
             show_cell_ids: false,
             show_cell_marker: true,
@@ -353,7 +165,6 @@ impl<'a> Draw<'a> {
             show_boundary_edges_3d: false,
             show_boundary_faces: true,
             show_glyph_3d: false,
-            view: false,
             unequal_exes: false,
             camera_elevation: 30.0,
             camera_azimuth: 30.0,
@@ -364,7 +175,6 @@ impl<'a> Draw<'a> {
             range_2d: None,
             range_3d: None,
             size: None,
-            extra: None,
             style_2d: Style2D::Book,
             style_3d: Style3D::Book,
             cutaway_3d: None,
@@ -374,73 +184,7 @@ impl<'a> Draw<'a> {
             annotation_3d: None,
             zoom_2d: None,
             zoom_indicator_config: ("#f9d835".to_string(), 1.0, 2.0),
-            zoom_extra: None,
         }
-    }
-
-    /// Get a mutable reference to the canvas to draw edges
-    pub fn get_canvas_edges(&mut self) -> &mut PlotCanvas {
-        &mut self.canvas_edges
-    }
-
-    /// Get a mutable reference to the canvas to draw points
-    pub fn get_canvas_points(&mut self) -> &mut Curve {
-        &mut self.canvas_point_dots
-    }
-
-    /// Get a mutable reference to the canvas to draw point ids
-    pub fn get_canvas_point_ids(&mut self) -> &mut Text {
-        &mut self.canvas_point_ids
-    }
-
-    /// Get a mutable reference to the canvas to draw cell ids
-    pub fn get_canvas_cell_ids(&mut self) -> &mut Text {
-        &mut self.canvas_cell_ids
-    }
-
-    /// Get a mutable reference to the canvas to draw cells
-    pub fn get_canvas_cells(&mut self) -> &mut PlotCanvas {
-        &mut self.canvas_cells
-    }
-
-    /// Get a mutable reference to the canvas to draw lin cells
-    pub fn get_canvas_lin_cells(&mut self) -> &mut PlotCanvas {
-        &mut self.canvas_lin_cells
-    }
-
-    /// Get a mutable reference to the canvas to draw edge markers
-    pub fn get_canvas_edge_markers(&mut self) -> &mut Text {
-        &mut self.canvas_edge_markers
-    }
-
-    /// Get a mutable reference to the canvas to draw edge markers lines
-    pub fn get_canvas_edge_markers_lines(&mut self) -> &mut PlotCanvas {
-        &mut self.canvas_edge_markers_lines
-    }
-
-    /// Get a mutable reference to the canvas to draw face markers
-    pub fn get_canvas_face_markers(&mut self) -> &mut Text {
-        &mut self.canvas_face_markers
-    }
-
-    /// Get a mutable reference to the canvas to draw face markers lines
-    pub fn get_canvas_face_markers_lines(&mut self) -> &mut PlotCanvas {
-        &mut self.canvas_face_markers_lines
-    }
-
-    /// Get a mutable reference to the canvas to draw normals 2D
-    pub fn get_canvas_normals_2d(&mut self) -> &mut PlotCanvas {
-        &mut self.canvas_normals_2d
-    }
-
-    /// Get a mutable reference to the canvas to draw normals 3D
-    pub fn get_canvas_normals_3d(&mut self) -> &mut PlotCanvas {
-        &mut self.canvas_normals_3d
-    }
-
-    /// Get a mutable reference to the canvas tro draw boundary faces (3D)
-    pub fn get_canvas_boundary_faces(&mut self) -> &mut PlotCanvas {
-        &mut self.canvas_boundary_faces
     }
 
     /// Sets the multiplier used to set the drawing area range
@@ -583,15 +327,6 @@ impl<'a> Draw<'a> {
         self
     }
 
-    /// View the figure interactively in a window
-    ///
-    /// **Note:** this flag belongs to the plotpy 3D path; the figsvg renderers
-    /// always write the file and never open a window.
-    pub fn set_view_flag(&mut self, value: bool) -> &mut Self {
-        self.view = value;
-        self
-    }
-
     /// Generates the plot without equal axes
     ///
     /// Default: `false`
@@ -719,33 +454,12 @@ impl<'a> Draw<'a> {
     /// Default: `None`
     ///
     /// The function is `|canvas, layout| { ... }` and is called after the mesh
-    /// and before the file is saved. This callback is the 2D replacement for
-    /// [extra](Self::extra).
+    /// and before the file is saved.
     pub fn set_annotation<F>(&mut self, callback: F) -> &mut Self
     where
         F: Fn(&mut FigCanvas, &Layout) + 'a,
     {
         self.annotation = Some(Box::new(callback));
-        self
-    }
-
-    /// Sets a callback function to perform extra drawing on the 3D plot area
-    ///
-    /// **Note:** this callback belongs to the plotpy 3D path and does not affect
-    /// [Draw::all]; use [set_annotation](Self::set_annotation) for the figsvg 2D
-    /// canvas and [set_annotation_3d](Self::set_annotation_3d) for the figsvg 3D
-    /// canvas.
-    ///
-    /// Default: `None`
-    ///
-    /// The function is `|plot, before| { ... }` where:
-    ///
-    /// * `plot` -- is the `plot` mutable reference that can be used perform some extra drawings.
-    /// * `before` -- indicates if the function is being called before all other drawing functions.
-    ///   The value `false` means that the function is being called `after` all other functions,
-    ///   and just before the call to `plot.save()`.
-    pub fn extra(&mut self, callback: impl Fn(&mut Plot, bool) + 'a) -> &mut Self {
-        self.extra = Some(Box::new(callback));
         self
     }
 
@@ -768,7 +482,6 @@ impl<'a> Draw<'a> {
     /// ```
     /// use gemlab::mesh::{Draw, Samples};
     /// use gemlab::StrError;
-    /// use plotpy::Text;
     ///
     /// const SAVE_FIGURE: bool = false;
     ///
@@ -781,10 +494,9 @@ impl<'a> Draw<'a> {
     ///             .show_point_dots(true)
     ///             .set_range_2d(-0.5, 6.0, -0.5, 6.0)
     ///             .zoom_2d(-0.05, 1.55, -0.05, 1.55, 0.6, 0.6, 0.3, 0.3)
-    ///             .zoom_extra(|inset| {
-    ///                 let mut text = Text::new();
-    ///                 text.draw(0.3, 1.0, "HELLO");
-    ///                 inset.add(&text);
+    ///             .set_annotation(|canvas, layout| {
+    ///                 let at = layout.map([0.3, 1.0]);
+    ///                 canvas.text("HELLO", at, 12.0, gemlab::mesh::Anchor::MiddleBaseline, gemlab::mesh::Colour::BLACK);
     ///             })
     ///             .all(&mesh, "/tmp/gemlab/doc_draw_works_qua12.svg")?;
     ///     }
@@ -820,365 +532,18 @@ impl<'a> Draw<'a> {
     ///
     /// Default: `("#f9d835", 1.0, 2.0)`
     ///
-    /// The alpha value belongs to the plotpy 3D path; figsvg's `Colour` has no alpha
-    /// channel, so the 2D renderer strokes the indicator with the RGB channels only
-    /// (at the default alpha of 1.0 nothing is lost, and other values are ignored).
+    /// The figsvg `Colour` has no alpha channel, so the 2D renderer strokes the
+    /// indicator with the RGB channels only (at the default alpha of 1.0 nothing is
+    /// lost, and other values are ignored).
     ///
     /// # Input
     ///
     /// * `color` - color of the zoom indicator as `#rrggbb`
-    /// * `alpha` - transparency of the zoom indicator (plotpy only)
+    /// * `alpha` - transparency of the zoom indicator (kept for compatibility; ignored)
     /// * `linewidth` - width of the zoom indicator line
     pub fn zoom_indicator(&mut self, color: &str, alpha: f64, linewidth: f64) -> &mut Self {
         self.zoom_indicator_config = (color.to_string(), alpha, linewidth);
         self
-    }
-
-    /// Sets a callback function to perform extra drawing on the zoom area
-    ///
-    /// Default: `None`
-    ///
-    /// **Note:** This callback belongs to the plotpy 3D path; the figsvg renderers
-    /// draw without it, so it is ignored.
-    ///
-    /// The function is `|inset| {}` where:
-    ///
-    /// * `inset` -- Is the InsetAxes reference for further configuration
-    ///
-    /// # Examples
-    ///
-    /// See [zoom_2d](Self::zoom_2d) method for an example.
-    pub fn zoom_extra(&mut self, callback: impl Fn(&mut InsetAxes) + 'a) -> &mut Self {
-        self.zoom_extra = Some(Box::new(callback));
-        self
-    }
-
-    /// Draws all points (dots)
-    pub fn point_dots(&mut self, mesh: &Mesh) {
-        if mesh.ndim == 2 {
-            self.ensure_canvas_2d(mesh);
-            let layout = self.copy_layout_2d();
-            let style = self.style_2d;
-            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-            draw_point_dots(mesh, &layout, style, canvas);
-            return;
-        }
-        self.canvas_point_dots.points_3d_begin();
-        mesh.points.iter().for_each(|point| {
-            self.canvas_point_dots
-                .points_3d_add(point.coords[0], point.coords[1], point.coords[2]);
-        });
-        self.canvas_point_dots.points_3d_end();
-        self.plot.add(&self.canvas_point_dots);
-    }
-
-    /// Draws all point ids (labels)
-    ///
-    /// **Note:** Non-zero point markers are shown within parentheses.
-    pub fn point_ids(&mut self, mesh: &Mesh) {
-        if mesh.ndim == 2 {
-            self.ensure_canvas_2d(mesh);
-            let layout = self.copy_layout_2d();
-            let style = self.style_2d;
-            let show_marker = self.show_point_marker;
-            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-            draw_point_ids(mesh, &layout, style, show_marker, canvas);
-            return;
-        }
-        mesh.points.iter().for_each(|point| {
-            let msg = if point.marker != 0 && self.show_point_marker {
-                format!("{}({})", point.id, point.marker)
-            } else {
-                format!("{}", point.id)
-            };
-            self.canvas_point_ids
-                .draw_3d(point.coords[0], point.coords[1], point.coords[2], &msg);
-        });
-        self.plot.add(&self.canvas_point_ids);
-    }
-
-    /// Draws cells
-    pub fn cells(&mut self, mesh: &Mesh) -> Result<(), StrError> {
-        if mesh.ndim == 2 {
-            self.ensure_canvas_2d(mesh);
-            let layout = self.copy_layout_2d();
-            let style = self.style_2d;
-            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-            draw_cells(mesh, &layout, style, canvas);
-            return Ok(());
-        }
-
-        // holds the IDs of shell cells
-        let mut shell_cell_ids = Vec::new();
-
-        // loop over cells (draws the wireframe in 3D)
-        for cell_id in 0..mesh.cells.len() {
-            let class = mesh.cells[cell_id].kind.class();
-            if class == GeoClass::Tri || class == GeoClass::Qua {
-                shell_cell_ids.push(cell_id);
-            }
-            let canvas = if mesh.cells[cell_id].kind.is_lin() {
-                &mut self.canvas_lin_cells
-            } else {
-                &mut self.canvas_cells
-            };
-            mesh.draw_cell(canvas, cell_id)?;
-        }
-
-        // loop over shell cells to draw the 3D surface (the wireframe is already drawn)
-        if !shell_cell_ids.is_empty() {
-            let surface: Vec<_> = shell_cell_ids.iter().map(|&id| &mesh.cells[id]).collect();
-            let res = Triangulation::from_surface(mesh, &surface);
-            self.canvas_shells
-                .draw_triangles_3d(&res.xx, &res.yy, &res.zz, &res.triangles);
-            self.plot.add(&self.canvas_shells);
-        }
-
-        // add (wireframe) to plot
-        self.plot.add(&self.canvas_cells);
-        self.plot.add(&self.canvas_lin_cells);
-        Ok(())
-    }
-
-    /// Draws ids and markers of cells
-    ///
-    /// **Note:** Cell markers are shown within parentheses.
-    pub fn cell_ids(&mut self, mesh: &Mesh) -> Result<(), StrError> {
-        if mesh.ndim == 2 {
-            self.ensure_canvas_2d(mesh);
-            let layout = self.copy_layout_2d();
-            let style = self.style_2d;
-            let show_marker = self.show_cell_marker;
-            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-            draw_cell_ids(mesh, &layout, style, show_marker, canvas);
-            return Ok(());
-        }
-
-        // auxiliary
-        let mut x = Vector::new(mesh.ndim);
-
-        // loop over all cells
-        for cell_id in 0..mesh.cells.len() {
-            // compute coordinates of the label
-            let cell = &mesh.cells[cell_id];
-            x.fill(0.0);
-            if cell.kind == GeoKind::Qua9 || cell.kind == GeoKind::Qua17 {
-                for i in 0..mesh.ndim {
-                    x[i] = (3.0 * mesh.points[cell.points[0]].coords[i] + mesh.points[cell.points[2]].coords[i]) / 4.0;
-                }
-            } else if cell.kind == GeoKind::Tri10 {
-                for i in 0..mesh.ndim {
-                    x[i] = (mesh.points[cell.points[0]].coords[i] + mesh.points[cell.points[9]].coords[i]) / 2.0;
-                }
-            } else {
-                for m in 0..cell.points.len() {
-                    for i in 0..mesh.ndim {
-                        x[i] += mesh.points[cell.points[m]].coords[i];
-                    }
-                }
-                for i in 0..mesh.ndim {
-                    x[i] /= cell.points.len() as f64;
-                }
-            }
-
-            // add label
-            let msg = if self.show_cell_marker {
-                format!("{}({})", cell.id, cell.marker)
-            } else {
-                format!("{}", cell.id)
-            };
-            self.canvas_cell_ids.draw_3d(x[0], x[1], x[2], msg.as_str());
-        }
-
-        self.plot.add(&self.canvas_cell_ids);
-        Ok(())
-    }
-
-    /// Draws edge markers
-    ///
-    /// In 2D, the marker text is rotated by the angle of the edge normal so that it
-    /// runs along the leader; [set_tol_edge_marker](Self::set_tol_edge_marker) snaps
-    /// near-horizontal and near-vertical normals to 0 and 90 degrees.
-    pub fn edge_markers(&mut self, features: &Features) -> Result<(), StrError> {
-        let mesh = features.mesh;
-        let ndim = mesh.ndim;
-        if ndim == 2 {
-            self.ensure_canvas_2d(mesh);
-            let layout = self.copy_layout_2d();
-            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-            return draw_edge_markers_2d(
-                canvas,
-                &layout,
-                features,
-                self.m_normal_vector_marker,
-                self.tol_edge_marker,
-            );
-        }
-        let mut x = Tensor1::new();
-        for (marker, p1, p2) in &mesh.marked_edges {
-            for i in 0..ndim {
-                x.set(i, 0.5 * (mesh.points[*p1].coords[i] + mesh.points[*p2].coords[i]));
-            }
-            self.canvas_edge_markers
-                .draw_3d(x.get(0), x.get(1), x.get(2), &format!("{}", marker));
-        }
-        self.plot.add(&self.canvas_edge_markers_lines);
-        self.plot.add(&self.canvas_edge_markers);
-        Ok(())
-    }
-
-    /// Draws face markers
-    pub fn face_markers(&mut self, features: &Features) -> Result<(), StrError> {
-        let mesh = &features.mesh;
-        let ndim = mesh.ndim;
-        if ndim == 2 {
-            return Ok(());
-        }
-        let ksi3 = &[1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0];
-        let ksi4 = &[0.0, 0.0, 0.0];
-        let mut un = Tensor1::new();
-        let mut x = Tensor1::new();
-        let mut sum = 0.0;
-        for i in 0..ndim {
-            sum += f64::abs(features.max[i] - features.min[i]) * f64::abs(features.max[i] - features.min[i]);
-        }
-        let s = f64::sqrt(sum) * self.m_normal_vector_marker;
-        for (marker, p1, p2, p3, p4) in &mesh.marked_faces {
-            let mut key = (*p1, *p2, *p3, *p4);
-            sort4(&mut key.0, &mut key.1, &mut key.2, &mut key.3);
-            if let Some(face) = features.faces.get(&key) {
-                let mut pad = Scratchpad::new(ndim, face.kind)?;
-                mesh.set_pad(&mut pad, &face.points);
-                if face.kind.class() == GeoClass::Tri {
-                    pad.calc_normal_vector(&mut un, ksi3)?;
-                    pad.calc_coords(&mut x, ksi3)?;
-                } else {
-                    pad.calc_normal_vector(&mut un, ksi4)?;
-                    pad.calc_coords(&mut x, ksi4)?;
-                }
-                self.canvas_face_markers.draw_3d(
-                    x.get(0) + 0.5 * s * un.get(0),
-                    x.get(1) + 0.5 * s * un.get(1),
-                    x.get(2) + 0.5 * s * un.get(2),
-                    &format!("{}", marker),
-                );
-                self.canvas_face_markers_lines.polyline_3d_begin();
-                self.canvas_face_markers_lines
-                    .polyline_3d_add(x.get(0), x.get(1), x.get(2));
-                self.canvas_face_markers_lines.polyline_3d_add(
-                    x.get(0) + s * un.get(0),
-                    x.get(1) + s * un.get(1),
-                    x.get(2) + s * un.get(2),
-                );
-                self.canvas_face_markers_lines.polyline_3d_end();
-            }
-        }
-        self.plot.add(&self.canvas_face_markers_lines);
-        self.plot.add(&self.canvas_face_markers);
-        Ok(())
-    }
-
-    /// Draws normal vectors on boundary edges, faces, and shells
-    ///
-    /// A 2D normal is a hairline shaft along the outward normal with a small filled
-    /// arrowhead; it is black in both styles.
-    pub fn normal_vectors(&mut self, features: &Features) -> Result<(), StrError> {
-        let ndim = features.mesh.ndim;
-        if ndim == 2 {
-            let mesh = features.mesh;
-            self.ensure_canvas_2d(mesh);
-            let layout = self.copy_layout_2d();
-            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
-            return draw_normal_vectors_2d(canvas, &layout, features, self.m_normal_vector);
-        }
-        let mut sum = 0.0;
-        for i in 0..ndim {
-            sum += f64::abs(features.max[i] - features.min[i]) * f64::abs(features.max[i] - features.min[i]);
-        }
-        let s = f64::sqrt(sum) * self.m_normal_vector;
-        let ksi3 = &[1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0];
-        let ksi4 = &[0.0, 0.0, 0.0];
-        let mut un = Tensor1::new();
-        let mut x = Tensor1::new();
-        // iterate in deterministic (sorted) order because `features.faces` is a HashMap
-        let mut face_keys: Vec<_> = features.faces.keys().copied().collect();
-        face_keys.sort();
-        for face_key in face_keys {
-            let face = &features.faces[&face_key];
-            let ncell = features.all_faces[&face_key].len();
-            if ncell == 1 {
-                // boundary faces only
-                let mut pad = Scratchpad::new(ndim, face.kind)?;
-                features.mesh.set_pad(&mut pad, &face.points);
-                if face.kind.class() == GeoClass::Tri {
-                    pad.calc_normal_vector(&mut un, ksi3)?;
-                    pad.calc_coords(&mut x, ksi3)?;
-                } else {
-                    pad.calc_normal_vector(&mut un, ksi4)?;
-                    pad.calc_coords(&mut x, ksi4)?;
-                }
-                self.canvas_normals_3d.polyline_3d_begin();
-                self.canvas_normals_3d.polyline_3d_add(x.get(0), x.get(1), x.get(2));
-                self.canvas_normals_3d.polyline_3d_add(
-                    x.get(0) + s * un.get(0),
-                    x.get(1) + s * un.get(1),
-                    x.get(2) + s * un.get(2),
-                );
-                self.canvas_normals_3d.polyline_3d_end();
-            }
-        }
-        for cell_id in &features.shells {
-            let cell = &features.mesh.cells[*cell_id];
-            let mut pad = Scratchpad::new(ndim, cell.kind)?;
-            features.mesh.set_pad(&mut pad, &cell.points);
-            if cell.kind.class() == GeoClass::Tri {
-                pad.calc_normal_vector(&mut un, ksi3)?;
-                pad.calc_coords(&mut x, ksi3)?;
-            } else {
-                pad.calc_normal_vector(&mut un, ksi4)?;
-                pad.calc_coords(&mut x, ksi4)?;
-            }
-            self.canvas_normals_3d.polyline_3d_begin();
-            self.canvas_normals_3d.polyline_3d_add(x.get(0), x.get(1), x.get(2));
-            self.canvas_normals_3d.polyline_3d_add(
-                x.get(0) + s * un.get(0),
-                x.get(1) + s * un.get(1),
-                x.get(2) + s * un.get(2),
-            );
-            self.canvas_normals_3d.polyline_3d_end();
-        }
-        self.plot.add(&self.canvas_normals_3d);
-        Ok(())
-    }
-
-    /// Draw boundary edges (3D)
-    pub fn boundary_edges_3d(&mut self, features: &Features) {
-        if features.mesh.ndim == 3 {
-            let edge_keys = features.get_boundary_edges();
-            if !edge_keys.is_empty() {
-                for (i, j) in &edge_keys {
-                    let a = &features.mesh.points[*i].coords;
-                    let b = &features.mesh.points[*j].coords;
-                    self.canvas_boundary_edges_3d.polyline_3d_begin();
-                    self.canvas_boundary_edges_3d.polyline_3d_add(a[0], a[1], a[2]);
-                    self.canvas_boundary_edges_3d.polyline_3d_add(b[0], b[1], b[2]);
-                    self.canvas_boundary_edges_3d.polyline_3d_end();
-                }
-                self.plot.add(&self.canvas_boundary_edges_3d);
-            }
-        }
-    }
-
-    /// Draw boundary faces (3D)
-    pub fn boundary_faces(&mut self, features: &Features) {
-        if features.mesh.ndim == 3 {
-            let res = features.triangulate_3d_boundary();
-            if !res.triangles.is_empty() {
-                self.canvas_boundary_faces
-                    .draw_triangles_3d(&res.xx, &res.yy, &res.zz, &res.triangles);
-                self.plot.add(&self.canvas_boundary_faces);
-            }
-        }
     }
 
     /// Returns the figsvg canvas size in pixels
@@ -1235,13 +600,6 @@ impl<'a> Draw<'a> {
         let (width, height) = layout.canvas_size();
         self.canvas_2d = Some(FigCanvas::new(width, height));
         self.layout_2d = Some(layout);
-    }
-
-    /// Creates the figsvg canvas and layout on first use
-    fn ensure_canvas_2d(&mut self, mesh: &Mesh) {
-        if self.canvas_2d.is_none() || self.layout_2d.is_none() {
-            self.reset_canvas_2d(mesh);
-        }
     }
 
     /// Returns a copy of the figsvg layout
@@ -1312,39 +670,14 @@ impl<'a> Draw<'a> {
         canvas.rect(x0, y0, width, height, &FigStroke::hairline(), None);
     }
 
-    /// Configures the plot range (3D)
-    ///
-    /// Belongs to the plotpy 3D path; [Draw::all] does not use it.
-    #[allow(dead_code)]
-    fn config_plot_range(&mut self, mesh: &Mesh) {
-        let (xmin, xmax) = mesh.get_limits();
-        let dx = xmax[0] - xmin[0];
-        let dy = xmax[1] - xmin[1];
-        if dx > 0.0 && dy > 0.0 {
-            let gx = self.m_range * dx;
-            let gy = self.m_range * dy;
-            let dz = xmax[2] - xmin[2];
-            let gz = self.m_range * dz;
-            self.plot.set_range_3d(
-                xmin[0] - gx,
-                xmax[0] + gx,
-                xmin[1] - gy,
-                xmax[1] + gy,
-                xmin[2] - gz,
-                xmax[2] + gz,
-            );
-        }
-    }
-
     /// Draws the mesh
     ///
     /// 2D meshes render on the figsvg canvas with [Style2D]; 3D meshes render
     /// with the orthographic [Camera3D] and [Style3D] on the same kind of canvas.
     ///
-    /// **Note:** the plotpy layer methods ([cells](Self::cells),
-    /// [point_dots](Self::point_dots), [boundary_faces](Self::boundary_faces), ...)
-    /// fill an internal plot that this method no longer saves; the `show_*` and
-    /// `set_*` options above configure the figsvg renderers.
+    /// **Note:** the `show_*` and `set_*` options configure the figsvg renderers;
+    /// [set_annotation](Self::set_annotation) and
+    /// [set_annotation_3d](Self::set_annotation_3d) add custom content after the mesh.
     ///
     /// # Input
     ///
@@ -1354,9 +687,8 @@ impl<'a> Draw<'a> {
     /// # Examples
     ///
     /// ```
-    /// use gemlab::mesh::{Draw, Samples};
+    /// use gemlab::mesh::{Draw, Samples, Stroke};
     /// use gemlab::StrError;
-    /// use plotpy::Canvas;
     ///
     /// const SAVE_FIGURE: bool = false;
     ///
@@ -1365,27 +697,13 @@ impl<'a> Draw<'a> {
     ///         // use sample mesh
     ///         let mesh = Samples::ring_eight_qua8_rad1_thick1();
     ///
-    ///         // draw circles
-    ///         let mut circle_in = Canvas::new();
-    ///         let mut circle_out = Canvas::new();
-    ///         circle_in
-    ///             .set_face_color("None")
-    ///             .set_edge_color("#ff000080")
-    ///             .set_line_width(7.0)
-    ///             .draw_circle(0.0, 0.0, 1.0);
-    ///         circle_out
-    ///             .set_face_color("None")
-    ///             .set_edge_color("#0000ff80")
-    ///             .set_line_width(7.0)
-    ///             .draw_circle(0.0, 0.0, 2.0);
-    ///
-    ///         // draw mesh
+    ///         // draw mesh with the two circle guides
     ///         let mut draw = Draw::new();
-    ///         draw.extra(|plot, before| {
-    ///             if !before {
-    ///                 plot.add(&circle_in);
-    ///                 plot.add(&circle_out);
-    ///             }
+    ///         draw.set_annotation(|canvas, layout| {
+    ///             let stroke_in = Stroke::medium().with_colour(gemlab::mesh::Colour::new(0xff, 0x00, 0x00));
+    ///             let stroke_out = Stroke::medium().with_colour(gemlab::mesh::Colour::new(0x00, 0x00, 0xff));
+    ///             canvas.circle(layout.map([0.0, 0.0]), 1.0 * layout.scale(), &stroke_in, None);
+    ///             canvas.circle(layout.map([0.0, 0.0]), 2.0 * layout.scale(), &stroke_out, None);
     ///         })
     ///         .show_cell_ids(true)
     ///         .all(&mesh, "/tmp/gemlab/doc_example_mesh_draw.svg")?;
@@ -1585,10 +903,9 @@ fn draw_normal_vectors_2d(
 
 #[cfg(test)]
 mod tests {
-    use super::{Camera3D, Draw, Style2D, Style3D};
+    use super::{Camera3D, Draw, FigAnchor, FigCanvas, FigColour, Style2D, Style3D};
     use crate::mesh::{Features, Mesh, Samples};
     use md5::{Digest, Md5};
-    use plotpy::{Plot, Text};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     const SAVE_FIGURE: bool = false;
@@ -1628,43 +945,26 @@ mod tests {
         assert!(text.contains("<path d=\"M "), "the cell paths of {} are missing", label);
     }
 
-    fn labels_and_caption() -> (Text, Text) {
-        // labels for cell local ids
-        let mut labels = Text::new();
-        labels
-            .set_color("#17af14")
-            .set_align_vertical("bottom")
-            .set_align_horizontal("center");
-
-        // captions such as Lin3, Lin4, Tri3, ...
-        let mut caption = Text::new();
-        caption
-            .set_fontsize(12.0)
-            .set_align_horizontal("center")
-            .set_align_vertical("top")
-            .set_bbox(true)
-            .set_bbox_style("round4,pad=0.3,rounding_size=0.15")
-            .set_bbox_edgecolor("None")
-            .set_bbox_facecolor("#57e986");
-        (labels, caption)
-    }
-
-    fn draw_cell_local_ids(plot: &mut Plot, labels: &mut Text, mesh: &Mesh, dx: f64, dy: f64, dz: f64) {
+    /// Draws the local ids of the cell nodes on the 3D canvas
+    fn draw_cell_local_ids(canvas: &mut FigCanvas, camera: &Camera3D, mesh: &Mesh) {
         for cell in &mesh.cells {
             for m in 0..cell.points.len() {
-                let (x, y) = (
-                    mesh.points[cell.points[m]].coords[0],
-                    mesh.points[cell.points[m]].coords[1],
+                let p = &mesh.points[cell.points[m]].coords;
+                let at = camera.map([p[0], p[1], p[2]]);
+                canvas.text(
+                    &format!("{m}"),
+                    at,
+                    9.0,
+                    FigAnchor::MiddleBaseline,
+                    FigColour::new(0x17, 0xaf, 0x14),
                 );
-                if mesh.ndim == 2 {
-                    labels.draw(x + dx, y + dy, format!("{}", m).as_str());
-                } else {
-                    let z = mesh.points[cell.points[m]].coords[2];
-                    labels.draw_3d(x + dx, y + dy, z + dz, format!("{}", m).as_str());
-                }
             }
         }
-        plot.add(labels);
+    }
+
+    /// Draws a short caption at the projected world point
+    fn draw_caption(canvas: &mut FigCanvas, camera: &Camera3D, point: [f64; 3], text: &str) {
+        canvas.text(text, camera.map(point), 12.0, FigAnchor::MiddleTop, FigColour::BLACK);
     }
 
     #[test]
@@ -1677,23 +977,19 @@ mod tests {
 
         // lin cells in 3d ---------------------------------------------------------------------
         let mesh = Samples::lin_cells_3d();
-        let mut draw = Draw::new();
-        draw.cells(&mesh).unwrap();
-        draw.point_dots(&mesh);
-
         if SAVE_FIGURE {
-            let (mut labels, mut caption) = labels_and_caption();
-            draw_cell_local_ids(&mut draw.plot, &mut labels, &mesh, 0.0, 0.05, 0.0);
-            caption.draw_3d(1.2, 1.33, 1.33, "Lin2");
-            caption.draw_3d(1.4 + 1.2, 1.33, 1.33, "Lin3");
-            caption.draw_3d(2.8 + 1.2, 1.33, 1.33, "Lin4");
-            caption.draw_3d(4.2 + 1.2, 1.33, 1.33, "Lin5");
-            draw.plot.add(&caption);
-            draw.plot
-                .set_figure_size_points(600.0, 600.0)
-                .set_equal_axes(true)
+            let mut draw = Draw::new();
+            draw.show_point_dots(true)
+                .set_size(600.0, 600.0)
                 .set_range_3d(0.0, 5.3, 0.0, 1.2, 0.0, 1.2)
-                .save("/tmp/gemlab/test_draw_cells_and_points_work_1_lin_3d.svg")
+                .set_annotation_3d(|canvas, camera| {
+                    draw_cell_local_ids(canvas, camera, &mesh);
+                    draw_caption(canvas, camera, [1.2, 1.33, 1.33], "Lin2");
+                    draw_caption(canvas, camera, [2.6, 1.33, 1.33], "Lin3");
+                    draw_caption(canvas, camera, [4.0, 1.33, 1.33], "Lin4");
+                    draw_caption(canvas, camera, [5.4, 1.33, 1.33], "Lin5");
+                });
+            draw.all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_1_lin_3d.svg")
                 .unwrap();
         }
 
@@ -1711,43 +1007,35 @@ mod tests {
 
         // tet cells ---------------------------------------------------------------------------
         let mesh = Samples::tet_cells();
-        let mut draw = Draw::new();
-        draw.cells(&mesh).unwrap();
-        draw.point_dots(&mesh);
-
         if SAVE_FIGURE {
-            let (mut labels, mut caption) = labels_and_caption();
-            draw_cell_local_ids(&mut draw.plot, &mut labels, &mesh, 0.03, 0.0, 0.03);
-            caption.draw_3d(0.5, -0.15, 0.0, "Tet4");
-            caption.draw_3d(1.7, -0.15, 0.0, "Tet10");
-            caption.draw_3d(1.1, 1.05, 0.8, "Tet20");
-            draw.plot.add(&caption);
-            draw.plot
-                .set_figure_size_points(600.0, 600.0)
-                .set_equal_axes(true)
+            let mut draw = Draw::new();
+            draw.show_point_dots(true)
+                .set_size(600.0, 600.0)
                 .set_range_3d(0.0, 2.2, 0.0, 2.2, 0.0, 2.2)
-                .save("/tmp/gemlab/test_draw_cells_and_points_work_4_tet.svg")
+                .set_annotation_3d(|canvas, camera| {
+                    draw_cell_local_ids(canvas, camera, &mesh);
+                    draw_caption(canvas, camera, [0.5, -0.15, 0.0], "Tet4");
+                    draw_caption(canvas, camera, [1.7, -0.15, 0.0], "Tet10");
+                    draw_caption(canvas, camera, [1.1, 1.05, 0.8], "Tet20");
+                });
+            draw.all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_4_tet.svg")
                 .unwrap();
         }
 
         // hex cells ---------------------------------------------------------------------------
         let mesh = Samples::hex_cells();
-        let mut draw = Draw::new();
-        draw.cells(&mesh).unwrap();
-        draw.point_dots(&mesh);
-
         if SAVE_FIGURE {
-            let (mut labels, mut caption) = labels_and_caption();
-            draw_cell_local_ids(&mut draw.plot, &mut labels, &mesh, 0.03, 0.0, 0.03);
-            caption.draw_3d(0.5, -0.25, 0.0, "Hex8");
-            caption.draw_3d(2.3, -0.25, 0.0, "Hex20");
-            caption.draw_3d(0.3, 1.1, 2.0, "Hex32");
-            draw.plot.add(&caption);
-            draw.plot
-                .set_figure_size_points(600.0, 600.0)
-                .set_equal_axes(true)
+            let mut draw = Draw::new();
+            draw.show_point_dots(true)
+                .set_size(600.0, 600.0)
                 .set_range_3d(0.0, 3.0, 0.0, 3.0, 0.0, 2.5)
-                .save("/tmp/gemlab/test_draw_cells_and_points_work_5_hex.svg")
+                .set_annotation_3d(|canvas, camera| {
+                    draw_cell_local_ids(canvas, camera, &mesh);
+                    draw_caption(canvas, camera, [0.5, -0.25, 0.0], "Hex8");
+                    draw_caption(canvas, camera, [2.3, -0.25, 0.0], "Hex20");
+                    draw_caption(canvas, camera, [0.3, 1.1, 2.0], "Hex32");
+                });
+            draw.all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_5_hex.svg")
                 .unwrap();
         }
 
@@ -1766,12 +1054,7 @@ mod tests {
             .show_point_ids(true)
             .show_point_dots(true)
             .set_range_2d(-0.5, 6.0, -0.5, 6.0)
-            .zoom_2d(-0.05, 1.55, -0.05, 1.55, 0.6, 0.6, 0.3, 0.3)
-            .zoom_extra(|inset| {
-                let mut text = Text::new();
-                text.draw(0.3, 1.0, "HELLO");
-                inset.add(&text);
-            });
+            .zoom_2d(-0.05, 1.55, -0.05, 1.55, 0.6, 0.6, 0.3, 0.3);
         render_2d_and_check(&mut draw, &mesh, "qua12");
     }
 
@@ -2034,13 +1317,6 @@ mod tests {
                 .show_point_ids(true)
                 .show_point_dots(true)
                 .set_size(600.0, 600.0);
-            draw.get_canvas_point_ids()
-                .set_align_horizontal("left")
-                .set_align_vertical("bottom")
-                .set_color("black")
-                .set_fontsize(10.0)
-                .set_bbox_facecolor("gold")
-                .set_bbox_alpha(0.5);
             draw.all(&mesh, "/tmp/gemlab/test_draw_works_hex8.svg").unwrap();
         }
     }
@@ -2054,13 +1330,6 @@ mod tests {
                 .show_point_ids(true)
                 .show_point_dots(true)
                 .set_size(600.0, 600.0);
-            draw.get_canvas_point_ids()
-                .set_align_horizontal("left")
-                .set_align_vertical("bottom")
-                .set_color("black")
-                .set_fontsize(10.0)
-                .set_bbox_facecolor("gold")
-                .set_bbox_alpha(0.5);
             draw.all(&mesh, "/tmp/gemlab/test_draw_works_hex20.svg").unwrap();
         }
     }
@@ -2081,15 +1350,7 @@ mod tests {
                 .set_hide_3d_grid(true)
                 .set_range_3d(0.0, 1.0, -0.5, 2.0, 0.0, 1.0)
                 .set_size(800.0, 800.0)
-                .set_camera(30.0, 30.0)
-                .set_view_flag(false);
-            draw.get_canvas_point_ids()
-                .set_align_horizontal("left")
-                .set_align_vertical("bottom")
-                .set_color("black")
-                .set_fontsize(10.0)
-                .set_bbox_facecolor("gold")
-                .set_bbox_alpha(0.5);
+                .set_camera(30.0, 30.0);
             draw.all(&mesh, "/tmp/gemlab/test_draw_works_mixed_3d.svg").unwrap();
         }
     }
@@ -2143,11 +1404,6 @@ mod tests {
         draw.set_size(800.0, 600.0);
         assert_eq!(draw.size, Some((800.0, 600.0)));
 
-        // Test extra
-        assert!(draw.extra.is_none());
-        draw.extra(|_, _| {});
-        assert!(draw.extra.is_some());
-
         // Test style_2d
         assert_eq!(draw.style_2d, Style2D::Book);
         draw.set_style_2d(Style2D::Diagnostic);
@@ -2187,11 +1443,6 @@ mod tests {
         // Test zoom_indicator
         draw.zoom_indicator("#ff0000", 0.8, 2.5);
         assert_eq!(draw.zoom_indicator_config, ("#ff0000".to_string(), 0.8, 2.5));
-
-        // Test zoom_extra
-        assert!(draw.zoom_extra.is_none());
-        draw.zoom_extra(|_| {});
-        assert!(draw.zoom_extra.is_some());
 
         // Test method chaining
         let mut draw = Draw::new();
@@ -2252,38 +1503,26 @@ mod tests {
     fn draw_edge_markers_works() {
         if SAVE_FIGURE {
             let mesh = Samples::two_qua4();
-            let features = Features::new(&mesh, false);
-            let mut draw = Draw::new();
-            draw.cells(&mesh).unwrap();
-            draw.point_dots(&mesh);
-            draw.edge_markers(&features).unwrap();
-            draw.plot
-                .set_equal_axes(true)
-                .save("/tmp/gemlab/test_draw_edge_markers_works_1.svg")
+            Draw::new()
+                .show_point_dots(true)
+                .show_edge_markers(true)
+                .all(&mesh, "/tmp/gemlab/test_draw_edge_markers_works_1.svg")
                 .unwrap();
 
             let mesh = Samples::ring_eight_qua8_rad1_thick1();
-            let features = Features::new(&mesh, false);
-            let mut draw = Draw::new();
-            draw.cells(&mesh).unwrap();
-            draw.point_dots(&mesh);
-            draw.edge_markers(&features).unwrap();
-            draw.plot
-                .set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                .save("/tmp/gemlab/test_draw_edge_markers_works_2.svg")
+            Draw::new()
+                .show_point_dots(true)
+                .show_edge_markers(true)
+                .set_size(600.0, 600.0)
+                .all(&mesh, "/tmp/gemlab/test_draw_edge_markers_works_2.svg")
                 .unwrap();
 
             let mesh = Samples::two_hex8();
-            let features = Features::new(&mesh, true);
-            let mut draw = Draw::new();
-            draw.cells(&mesh).unwrap();
-            draw.point_dots(&mesh);
-            draw.edge_markers(&features).unwrap();
-            draw.plot
-                .set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                .save("/tmp/gemlab/test_draw_edge_markers_works_3.svg")
+            Draw::new()
+                .show_point_dots(true)
+                .show_edge_markers(true)
+                .set_size(600.0, 600.0)
+                .all(&mesh, "/tmp/gemlab/test_draw_edge_markers_works_3.svg")
                 .unwrap();
         }
     }
@@ -2292,39 +1531,26 @@ mod tests {
     fn draw_normals_works() {
         if SAVE_FIGURE {
             let mesh = Samples::two_qua4();
-            let features = Features::new(&mesh, false);
-            let mut draw = Draw::new();
-            draw.cells(&mesh).unwrap();
-            draw.point_dots(&mesh);
-            draw.normal_vectors(&features).unwrap();
-            draw.plot
-                .set_equal_axes(true)
-                .save("/tmp/gemlab/test_draw_normals_works_1.svg")
+            Draw::new()
+                .show_point_dots(true)
+                .show_normal_vectors(true)
+                .all(&mesh, "/tmp/gemlab/test_draw_normals_works_1.svg")
                 .unwrap();
 
             let mesh = Samples::ring_eight_qua8_rad1_thick1();
-            let features = Features::new(&mesh, false);
-            let mut draw = Draw::new();
-            draw.cells(&mesh).unwrap();
-            draw.point_dots(&mesh);
-            draw.normal_vectors(&features).unwrap();
-            draw.plot
-                .set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                .save("/tmp/gemlab/test_draw_normals_works_2.svg")
+            Draw::new()
+                .show_point_dots(true)
+                .show_normal_vectors(true)
+                .set_size(600.0, 600.0)
+                .all(&mesh, "/tmp/gemlab/test_draw_normals_works_2.svg")
                 .unwrap();
 
             let mesh = Samples::two_hex8();
-            let features = Features::new(&mesh, true);
-            let mut draw = Draw::new();
-            draw.cells(&mesh).unwrap();
-            draw.point_dots(&mesh);
-            draw.normal_vectors(&features).unwrap();
-            draw.plot
-                .set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                // .show("/tmp/gemlab/test_draw_normals_works_3.svg")
-                .save("/tmp/gemlab/test_draw_normals_works_3.svg")
+            Draw::new()
+                .show_point_dots(true)
+                .show_normal_vectors(true)
+                .set_size(600.0, 600.0)
+                .all(&mesh, "/tmp/gemlab/test_draw_normals_works_3.svg")
                 .unwrap();
         }
     }
@@ -2333,16 +1559,11 @@ mod tests {
     fn draw_face_markers_works() {
         if SAVE_FIGURE {
             let mesh = Samples::two_hex8();
-            let features = Features::new(&mesh, true);
-            let mut draw = Draw::new();
-            draw.cells(&mesh).unwrap();
-            draw.point_dots(&mesh);
-            draw.face_markers(&features).unwrap();
-            draw.plot
-                .set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                // .show("/tmp/gemlab/test_draw_face_markers_works.svg")
-                .save("/tmp/gemlab/test_draw_face_markers_works.svg")
+            Draw::new()
+                .show_point_dots(true)
+                .show_face_markers(true)
+                .set_size(600.0, 600.0)
+                .all(&mesh, "/tmp/gemlab/test_draw_face_markers_works.svg")
                 .unwrap();
         }
     }
@@ -2350,17 +1571,12 @@ mod tests {
     #[test]
     fn draw_boundary_edges_works() {
         if SAVE_FIGURE {
-            // let mesh = Samples::two_hex8();
             let mesh = Samples::block_3d_eight_hex20();
-            let features = Features::new(&mesh, true);
-            let mut draw = Draw::new();
-            draw.boundary_edges_3d(&features);
-            draw.point_dots(&mesh);
-            draw.plot
-                .set_equal_axes(true)
-                .set_figure_size_points(800.0, 800.0)
-                // .show("/tmp/gemlab/test_draw_boundary_edges_works.svg")
-                .save("/tmp/gemlab/test_draw_boundary_edges_works.svg")
+            Draw::new()
+                .show_boundary_edges_3d(true)
+                .show_point_dots(true)
+                .set_size(800.0, 800.0)
+                .all(&mesh, "/tmp/gemlab/test_draw_boundary_edges_works.svg")
                 .unwrap();
         }
     }
@@ -2368,19 +1584,11 @@ mod tests {
     #[test]
     fn draw_boundary_faces_works() {
         if SAVE_FIGURE {
-            // let mesh = Samples::two_hex8();
             let mesh = Samples::block_3d_eight_hex20();
-            let features = Features::new(&mesh, true);
-            let mut draw = Draw::new();
-            // draw.cells(&mesh).unwrap();
-            // draw.point_dots(&mesh);
-            draw.boundary_faces(&features);
-            draw.boundary_edges_3d(&features);
-            draw.plot
-                .set_equal_axes(true)
-                .set_figure_size_points(800.0, 800.0)
-                // .show("/tmp/gemlab/test_draw_boundary_faces_works.svg")
-                .save("/tmp/gemlab/test_draw_boundary_faces_works.svg")
+            Draw::new()
+                .show_boundary_edges_3d(true)
+                .set_size(800.0, 800.0)
+                .all(&mesh, "/tmp/gemlab/test_draw_boundary_faces_works.svg")
                 .unwrap();
         }
     }

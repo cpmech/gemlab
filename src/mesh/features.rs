@@ -1569,9 +1569,6 @@ mod tests {
         let res = features.triangulate_3d_boundary();
         if SAVE_FIGURE {
             let mut draw = Draw::new();
-            draw.get_canvas_boundary_faces()
-                .set_edge_color("black")
-                .set_line_style(":");
             draw.show_cells(true)
                 .show_boundary_edges_3d(false)
                 .show_point_ids(false)
@@ -1579,7 +1576,6 @@ mod tests {
                 .show_cell_ids(false)
                 .show_cell_marker(false)
                 .show_normal_vectors(true)
-                .set_view_flag(false)
                 .set_size(800.0, 800.0);
             draw.all(&mesh, "/tmp/gemlab/test_triangulate_3d_boundary_hex20.svg")
                 .unwrap();
@@ -1597,9 +1593,6 @@ mod tests {
         let res = features.triangulate_3d_boundary();
         if SAVE_FIGURE {
             let mut draw = Draw::new();
-            draw.get_canvas_boundary_faces()
-                .set_edge_color("black")
-                .set_line_style(":");
             draw.show_cells(true)
                 .show_boundary_edges_3d(false)
                 .show_point_ids(false)
@@ -1607,7 +1600,6 @@ mod tests {
                 .show_cell_ids(false)
                 .show_cell_marker(false)
                 .show_normal_vectors(true)
-                .set_view_flag(false)
                 .set_size(800.0, 800.0);
             draw.all(&mesh, "/tmp/gemlab/test_triangulate_3d_boundary_tet4.svg")
                 .unwrap();
@@ -1625,9 +1617,6 @@ mod tests {
         let res = features.triangulate_3d_boundary();
         if SAVE_FIGURE {
             let mut draw = Draw::new();
-            draw.get_canvas_boundary_faces()
-                .set_edge_color("black")
-                .set_line_style(":");
             draw.show_cells(true)
                 .show_boundary_edges_3d(false)
                 .show_point_ids(false)
@@ -1635,7 +1624,6 @@ mod tests {
                 .show_cell_ids(false)
                 .show_cell_marker(false)
                 .show_normal_vectors(true)
-                .set_view_flag(false)
                 .set_size(800.0, 800.0);
             draw.all(&mesh, "/tmp/gemlab/test_triangulate_3d_boundary_tet10.svg")
                 .unwrap();
@@ -2651,7 +2639,6 @@ mod tests {
                 .show_cell_ids(true)
                 .show_cell_marker(true)
                 .show_edge_markers(true)
-                .set_view_flag(false)
                 .set_size(800.0, 800.0);
             draw.all(&mesh, "/tmp/gemlab/test_search_features_2d_works_2.svg")
                 .unwrap();

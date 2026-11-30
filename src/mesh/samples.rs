@@ -2491,7 +2491,6 @@ mod tests {
             draw.show_cell_ids(true)
                 .show_point_ids(true)
                 .set_size(800.0, 800.0)
-                .set_view_flag(false)
                 .set_camera(30.0, 90.0);
             draw.all(&mesh, "/tmp/gemlab/test_mesh_qua8_tri6_lin2_three_dimensional.svg")
                 .unwrap();
