@@ -1,5 +1,6 @@
 mod camera3d;
 pub(crate) mod canvas2d;
+pub(crate) mod render3d;
 mod viewport;
 
 pub use camera3d::{Camera3D, Style3D};
@@ -87,6 +88,10 @@ pub struct Draw<'a> {
     canvas_boundary_faces: PlotCanvas,
 
     /// Canvas to draw the glyph indicating the X-Y-Z directions in 3D plots
+    ///
+    /// The plotpy glyph is kept until the retired plotpy 3D path is removed; the
+    /// figsvg 3D renderer draws its own triad.
+    #[allow(dead_code)]
     canvas_glyph_3d: PlotCanvas,
 
     /// Shows cells (wireframe in 3D)
@@ -171,6 +176,12 @@ pub struct Draw<'a> {
     /// Style of the figsvg 2D renderer
     style_2d: Style2D,
 
+    /// Style of the figsvg 3D renderer
+    style_3d: Style3D,
+
+    /// Cutaway plane of the figsvg 3D renderer
+    cutaway_3d: Option<[f64; 4]>,
+
     /// Figsvg canvas used by the 2D renderer, created on demand
     canvas_2d: Option<FigCanvas>,
 
@@ -182,6 +193,12 @@ pub struct Draw<'a> {
     /// The function is `|canvas, layout| {}` and is called after the mesh and
     /// before the file is saved.
     annotation: Option<Box<dyn Fn(&mut FigCanvas, &Layout) + 'a>>,
+
+    /// Holds a (callback) function to perform extra drawing on the figsvg 3D canvas
+    ///
+    /// The function is `|canvas, camera| {}` and is called after the mesh and
+    /// before the file is saved.
+    annotation_3d: Option<Box<dyn Fn(&mut FigCanvas, &Camera3D) + 'a>>,
 
     /// Enables zooming a region of the plot (2D meshes only)
     ///
@@ -333,7 +350,7 @@ impl<'a> Draw<'a> {
             show_edge_markers: false,
             show_face_markers: false,
             show_normal_vectors: false,
-            show_boundary_edges_3d: true,
+            show_boundary_edges_3d: false,
             show_boundary_faces: true,
             show_glyph_3d: false,
             view: false,
@@ -349,9 +366,12 @@ impl<'a> Draw<'a> {
             size: None,
             extra: None,
             style_2d: Style2D::Book,
+            style_3d: Style3D::Book,
+            cutaway_3d: None,
             canvas_2d: None,
             layout_2d: None,
             annotation: None,
+            annotation_3d: None,
             zoom_2d: None,
             zoom_indicator_config: ("#f9d835".to_string(), 1.0, 2.0),
             zoom_extra: None,
@@ -424,6 +444,10 @@ impl<'a> Draw<'a> {
     }
 
     /// Sets the multiplier used to set the drawing area range
+    ///
+    /// In 2D the multiplier grows the model window on both sides before it is
+    /// fitted to the canvas; in 3D it grows the projected window by the same
+    /// fraction of each extent.
     ///
     /// Default: `0.2`
     pub fn set_m_range(&mut self, value: f64) -> &mut Self {
@@ -529,13 +553,21 @@ impl<'a> Draw<'a> {
 
     /// Shows boundary edges (3D)
     ///
-    /// Default: `true`
+    /// In the figsvg 3D renderer the layer strokes every edge of the exterior
+    /// shell: black in [Style3D::Book] and the diagnostic blue in
+    /// [Style3D::Shaded]. The filled boundary faces and the cell outlines already
+    /// draw the shell, so this heavier overlay is opt-in.
+    ///
+    /// Default: `false`
     pub fn show_boundary_edges_3d(&mut self, value: bool) -> &mut Self {
         self.show_boundary_edges_3d = value;
         self
     }
 
     /// Shows boundary faces (3D)
+    ///
+    /// In the figsvg 3D renderer this fills the visible boundary faces; turning
+    /// it off leaves the cell outlines of [show_cells](Self::show_cells).
     ///
     /// Default: `true`
     pub fn show_boundary_faces(&mut self, value: bool) -> &mut Self {
@@ -552,6 +584,9 @@ impl<'a> Draw<'a> {
     }
 
     /// View the figure interactively in a window
+    ///
+    /// **Note:** this flag belonged to the retired plotpy 3D path; the figsvg
+    /// renderers always write the file and never open a window.
     pub fn set_view_flag(&mut self, value: bool) -> &mut Self {
         self.view = value;
         self
@@ -580,6 +615,9 @@ impl<'a> Draw<'a> {
 
     /// Sets an option to hide the 3D grid and panes (make them transparent)
     ///
+    /// The figsvg 3D renderer never draws panes; with `false` it draws a faint
+    /// grid on the bottom side of the model window.
+    ///
     /// Default: `true`
     pub fn set_hide_3d_grid(&mut self, value: bool) -> &mut Self {
         self.hide_3d_grid = value;
@@ -588,7 +626,9 @@ impl<'a> Draw<'a> {
 
     /// Sets whether to hide the axes (2D or 3D)
     ///
-    /// In [Style2D::Diagnostic], this also hides the frame and its ticks.
+    /// In [Style2D::Diagnostic], this also hides the frame and its ticks. In 3D
+    /// it hides the direction triad, even when [show_glyph_3d](Self::show_glyph_3d)
+    /// is on.
     pub fn set_hide_axes(&mut self, value: bool) -> &mut Self {
         self.hide_axes = value;
         self
@@ -619,8 +659,8 @@ impl<'a> Draw<'a> {
 
     /// Specifies the figure size in points
     ///
-    /// The 2D renderer converts the size to pixels with `width * 4 / 3` and
-    /// `height * 4 / 3`; its default canvas is `800 x 600` pixels.
+    /// Both figsvg renderers convert the size to pixels with `width * 4 / 3` and
+    /// `height * 4 / 3`; the default canvas is `800 x 600` pixels.
     ///
     /// Default: `None` (automatic size)
     pub fn set_size(&mut self, width: f64, height: f64) -> &mut Self {
@@ -633,6 +673,44 @@ impl<'a> Draw<'a> {
     /// Default: [Style2D::Book]
     pub fn set_style_2d(&mut self, style: Style2D) -> &mut Self {
         self.style_2d = style;
+        self
+    }
+
+    /// Sets the style of the figsvg 3D renderer
+    ///
+    /// [Style3D::Book] paints white faces with black outlines; [Style3D::Shaded]
+    /// uses the Lambertian cool slate exterior and warm amber cut faces.
+    ///
+    /// Default: [Style3D::Book]
+    pub fn set_style_3d(&mut self, style: Style3D) -> &mut Self {
+        self.style_3d = style;
+        self
+    }
+
+    /// Sets the half-space cutaway of the figsvg 3D renderer
+    ///
+    /// The plane is `[a, b, c, d]` with normal `n = [a, b, c]`; the kept
+    /// half-space is `n · x <= d`, so `n` must point toward the camera for the
+    /// cross-section to be visible. `None` disables the cutaway.
+    ///
+    /// Default: `None`
+    pub fn set_cutaway(&mut self, plane: Option<[f64; 4]>) -> &mut Self {
+        self.cutaway_3d = plane;
+        self
+    }
+
+    /// Sets a callback function to perform extra drawing on the figsvg 3D canvas
+    ///
+    /// Default: `None`
+    ///
+    /// The function is `|canvas, camera| { ... }` and is called after the mesh
+    /// and before the file is saved. `camera.map(point)` projects a world point to
+    /// page pixels, so the callback can annotate the figure in model coordinates.
+    pub fn set_annotation_3d<F>(&mut self, callback: F) -> &mut Self
+    where
+        F: Fn(&mut FigCanvas, &Camera3D) + 'a,
+    {
+        self.annotation_3d = Some(Box::new(callback));
         self
     }
 
@@ -653,8 +731,10 @@ impl<'a> Draw<'a> {
 
     /// Sets a callback function to perform extra drawing on the 3D plot area
     ///
-    /// This callback belongs to the plotpy 3D path; use [set_annotation](Self::set_annotation)
-    /// for the figsvg 2D canvas.
+    /// **Note:** this callback belongs to the retired plotpy 3D path and no longer
+    /// affects [Draw::all]; use [set_annotation](Self::set_annotation) for the
+    /// figsvg 2D canvas and [set_annotation_3d](Self::set_annotation_3d) for the
+    /// figsvg 3D canvas.
     ///
     /// Default: `None`
     ///
@@ -758,8 +838,8 @@ impl<'a> Draw<'a> {
     ///
     /// Default: `None`
     ///
-    /// **Note:** This callback belongs to the plotpy 3D path; the figsvg 2D renderer
-    /// draws the inset without it, so it is ignored for 2D output.
+    /// **Note:** This callback belongs to the retired plotpy 3D path; the figsvg 2D
+    /// renderer draws the inset without it, so it is ignored.
     ///
     /// The function is `|inset| {}` where:
     ///
@@ -1109,6 +1189,40 @@ impl<'a> Draw<'a> {
         }
     }
 
+    /// Returns the options of the figsvg 3D renderer built from the current settings
+    fn render_options(&self, width: f64, height: f64) -> render3d::RenderOptions {
+        render3d::RenderOptions {
+            style: self.style_3d,
+            cutaway: self.cutaway_3d,
+            width,
+            height,
+            unequal_exes: self.unequal_exes,
+            m_range: self.m_range,
+            range_3d: self.range_3d,
+            hide_3d_grid: self.hide_3d_grid,
+            show_faces: self.show_boundary_faces,
+            show_cells: self.show_cells,
+            triad: if self.show_glyph_3d && !self.hide_axes {
+                Some((self.glyph_3d_origin, self.glyph_3d_size))
+            } else {
+                None
+            },
+            layers: render3d::Layers3D {
+                point_dots: self.show_point_dots,
+                point_ids: self.show_point_ids,
+                point_marker: self.show_point_marker,
+                cell_ids: self.show_cell_ids,
+                cell_marker: self.show_cell_marker,
+                edge_markers: self.show_edge_markers,
+                face_markers: self.show_face_markers,
+                normal_vectors: self.show_normal_vectors,
+                boundary_edges: self.show_boundary_edges_3d,
+            },
+            m_normal_vector: self.m_normal_vector,
+            m_normal_vector_marker: self.m_normal_vector_marker,
+        }
+    }
+
     /// Replaces the figsvg canvas and layout for the given mesh
     fn reset_canvas_2d(&mut self, mesh: &Mesh) {
         let layout = Layout::from_mesh(
@@ -1199,6 +1313,9 @@ impl<'a> Draw<'a> {
     }
 
     /// Configures the plot range (3D)
+    ///
+    /// The plotpy path is kept until it is removed; [Draw::all] no longer uses it.
+    #[allow(dead_code)]
     fn config_plot_range(&mut self, mesh: &Mesh) {
         let (xmin, xmax) = mesh.get_limits();
         let dx = xmax[0] - xmin[0];
@@ -1220,6 +1337,9 @@ impl<'a> Draw<'a> {
     }
 
     /// Draws the mesh
+    ///
+    /// 2D meshes render on the figsvg canvas with [Style2D]; 3D meshes render
+    /// with the orthographic [Camera3D] and [Style3D] on the same kind of canvas.
     ///
     /// # Input
     ///
@@ -1306,101 +1426,17 @@ impl<'a> Draw<'a> {
             return canvas.save(path).map_err(|_| "cannot save SVG file");
         }
 
-        if let Some(callback) = self.extra.as_ref() {
-            callback(&mut self.plot, true);
+        // 3D meshes render through the figsvg orthographic renderer
+        let (width, height) = self.canvas_size_px();
+        let mut canvas = FigCanvas::new(width, height);
+        let mut camera = Camera3D::new(self.camera_azimuth, self.camera_elevation);
+        let opts = self.render_options(width, height);
+        render3d::render_mesh_3d(mesh, &mut canvas, &mut camera, &opts)?;
+        if let Some(callback) = self.annotation_3d.as_ref() {
+            callback(&mut canvas, &camera);
         }
-        if self.show_cells {
-            self.cells(mesh)?;
-        }
-        if self.show_cell_ids {
-            self.cell_ids(mesh)?;
-        }
-        if self.show_point_dots {
-            self.point_dots(mesh);
-        }
-        if self.show_point_ids {
-            self.point_ids(mesh);
-        }
-        if self.show_edge_markers
-            || self.show_face_markers
-            || self.show_normal_vectors
-            || self.show_boundary_edges_3d
-            || self.show_boundary_faces
-        {
-            let features = Features::new(mesh, false);
-            if self.show_edge_markers {
-                self.edge_markers(&features)?;
-            }
-            if self.show_face_markers {
-                self.face_markers(&features)?;
-            }
-            if self.show_normal_vectors {
-                self.normal_vectors(&features)?;
-            }
-            if self.show_boundary_faces {
-                self.boundary_faces(&features);
-            }
-            if self.show_boundary_edges_3d {
-                self.boundary_edges_3d(&features);
-            }
-        }
-        if let Some((xmin, xmax, ymin, ymax, zmin, zmax)) = self.range_3d {
-            self.plot.set_range_3d(xmin, xmax, ymin, ymax, zmin, zmax);
-        } else {
-            self.config_plot_range(mesh);
-        }
-        if !self.unequal_exes {
-            self.plot.set_equal_axes(true);
-        }
-        if let Some((width, height)) = self.size {
-            self.plot.set_figure_size_points(width, height);
-        }
-        if let Some(callback) = self.extra.as_ref() {
-            callback(&mut self.plot, false);
-        }
-        if let Some(((xmin, xmax, ymin, ymax), (u0, v0, w, h))) = self.zoom_2d {
-            let mut inset = InsetAxes::new();
-            inset
-                .set_indicator_line_color(&self.zoom_indicator_config.0)
-                .set_indicator_alpha(self.zoom_indicator_config.1)
-                .set_indicator_line_width(self.zoom_indicator_config.2);
-            inset.add(&self.canvas_cells);
-            if self.show_cell_ids {
-                inset.add(&self.canvas_cell_ids);
-            }
-            if self.show_point_dots {
-                inset.add(&self.canvas_point_dots);
-            }
-            if self.show_point_ids {
-                inset.add(&self.canvas_point_ids);
-            }
-            inset.set_range(xmin, xmax, ymin, ymax).draw(u0, v0, w, h);
-            if let Some(callback) = self.zoom_extra.as_ref() {
-                callback(&mut inset);
-            }
-            self.plot.add(&inset);
-        }
-        self.plot.set_camera(self.camera_elevation, self.camera_azimuth);
-        if self.hide_3d_grid {
-            self.plot.set_hide_3d_grid(true);
-        }
-        if self.hide_axes {
-            self.plot.set_hide_axes(true);
-        }
-        if self.show_glyph_3d {
-            self.canvas_glyph_3d.set_glyph_size(self.glyph_3d_size);
-            self.canvas_glyph_3d.draw_glyph_3d(
-                self.glyph_3d_origin[0],
-                self.glyph_3d_origin[1],
-                self.glyph_3d_origin[2],
-            );
-            self.plot.add(&self.canvas_glyph_3d);
-        }
-        if self.view {
-            self.plot.show(filepath)
-        } else {
-            self.plot.save(filepath)
-        }
+        let path = std::path::Path::new(filepath.as_ref());
+        canvas.save(path).map_err(|_| "cannot save SVG file")
     }
 }
 
@@ -1544,7 +1580,7 @@ fn draw_normal_vectors_2d(
 
 #[cfg(test)]
 mod tests {
-    use super::{Draw, Style2D};
+    use super::{Camera3D, Draw, Style2D, Style3D};
     use crate::mesh::{Features, Mesh, Samples};
     use md5::{Digest, Md5};
     use plotpy::{Plot, Text};
@@ -1877,6 +1913,64 @@ mod tests {
     }
 
     #[test]
+    fn draw_3d_places_the_annotation_at_the_projected_origin() {
+        let mesh = Samples::two_hex8();
+        let path = std::env::temp_dir().join(format!("gemlab_draw_3d_annotation_{}.svg", std::process::id()));
+        let annotation = std::cell::Cell::new([f64::NAN, f64::NAN]);
+        let mut draw = Draw::new();
+        draw.set_style_3d(Style3D::Shaded)
+            .set_camera(Camera3D::ISO_PITCH_DEG, Camera3D::ISO_YAW_DEG)
+            .set_size(600.0, 600.0)
+            .show_point_dots(true)
+            .set_annotation_3d(|canvas, camera| {
+                let at = camera.map([0.0, 0.0, 0.0]);
+                annotation.set(at);
+                canvas.circle(at, 1.0, &figsvg::Stroke::hairline(), None);
+            })
+            .all(&mesh, &path)
+            .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(text.starts_with("<svg"), "the SVG header is missing");
+        assert!(text.contains("viewBox=\"0 0 800 800\""), "set_size must reach the page");
+        let at = annotation.get();
+        assert!(at[0].is_finite() && at[1].is_finite());
+        let circle = format!(
+            "<circle cx=\"{}\" cy=\"{}\"",
+            super::canvas2d::number(at[0]),
+            super::canvas2d::number(at[1])
+        );
+        assert!(text.contains(&circle), "the annotation circle center {at:?} is missing");
+    }
+
+    #[test]
+    fn draw_3d_honours_the_cutaway_and_the_book_style() {
+        let mesh = Samples::two_hex8();
+        let path = std::env::temp_dir().join(format!("gemlab_draw_3d_cutaway_{}.svg", std::process::id()));
+        let mut draw = Draw::new();
+        draw.set_cutaway(Some([0.0, 0.0, 1.0, 0.5]))
+            .set_style_3d(Style3D::Shaded)
+            .set_range_3d(0.0, 1.0, 0.0, 1.0, 0.0, 2.0)
+            .set_m_range(0.0)
+            .all(&mesh, &path)
+            .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(text.starts_with("<svg"), "the SVG header is missing");
+        assert!(text.contains("<polygon"), "the shaded faces are missing");
+        assert!(text.contains("stroke=\"#b45309\""), "the cut outline is missing");
+
+        // the book style paints white faces and black lettering
+        let path = std::env::temp_dir().join(format!("gemlab_draw_3d_book_{}.svg", std::process::id()));
+        let mut draw = Draw::new();
+        draw.show_cell_ids(true).set_m_range(0.0).all(&mesh, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(text.contains("fill=\"#ffffff\""), "the book faces are missing");
+        assert!(text.contains("</text>"), "the cell ids are missing");
+    }
+
+    #[test]
     fn draw_works_hex8() {
         if SAVE_FIGURE {
             let mesh = Samples::two_hex8();
@@ -2008,6 +2102,23 @@ mod tests {
         assert!(draw.annotation.is_none());
         draw.set_annotation(|_, _| {});
         assert!(draw.annotation.is_some());
+
+        // Test style_3d
+        assert_eq!(draw.style_3d, Style3D::Book);
+        draw.set_style_3d(Style3D::Shaded);
+        assert_eq!(draw.style_3d, Style3D::Shaded);
+
+        // Test cutaway
+        assert!(draw.cutaway_3d.is_none());
+        draw.set_cutaway(Some([1.0, 0.0, 0.0, 0.5]));
+        assert_eq!(draw.cutaway_3d, Some([1.0, 0.0, 0.0, 0.5]));
+        draw.set_cutaway(None);
+        assert!(draw.cutaway_3d.is_none());
+
+        // Test annotation_3d
+        assert!(draw.annotation_3d.is_none());
+        draw.set_annotation_3d(|_, _| {});
+        assert!(draw.annotation_3d.is_some());
 
         // Test zoom_2d
         assert!(draw.zoom_2d.is_none());
