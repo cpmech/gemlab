@@ -1,6 +1,8 @@
+mod camera3d;
 pub(crate) mod canvas2d;
 mod viewport;
 
+pub use camera3d::{Camera3D, Style3D};
 pub use canvas2d::Style2D;
 pub use figsvg::{Anchor, Canvas, Colour, Stroke, Transform};
 pub use viewport::Layout;
@@ -563,7 +565,13 @@ impl<'a> Draw<'a> {
         self
     }
 
-    /// Sets the camera position for 3D plots (azimuth angles in degrees)
+    /// Sets the camera position for 3D plots
+    ///
+    /// `elevation` is the pitch, in degrees: `0` is a horizontal view and `90` a
+    /// top view. `azimuth` is the yaw, in degrees: `0` looks at the `-Y` side of
+    /// the model and `90` at the `+X` side. The default `(30, 30)` is a
+    /// three-quarter view; `(Camera3D::ISO_PITCH_DEG, Camera3D::ISO_YAW_DEG)` is
+    /// the true isometric view.
     pub fn set_camera(&mut self, elevation: f64, azimuth: f64) -> &mut Self {
         self.camera_elevation = elevation;
         self.camera_azimuth = azimuth;
