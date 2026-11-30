@@ -2,7 +2,7 @@ use super::{GeoClass, Scratchpad};
 use crate::mesh::Camera3D;
 use crate::mesh::Layout;
 use crate::StrError;
-use figsvg::{Anchor, Canvas, Colour, Stroke};
+use figsvg::{Anchor, Canvas, Color, Stroke};
 use russell_tensor::Tensor1;
 use std::path::Path;
 
@@ -22,7 +22,7 @@ impl Scratchpad {
     ///
     /// * `canvas` -- where to draw the shape
     /// * `layout` -- maps the model coordinates to page pixels
-    /// * `colour` -- color of the edges
+    /// * `color` -- color of the edges
     /// * `with_ids` -- draw the IDs of the nodes
     ///
     /// # Notes
@@ -36,7 +36,7 @@ impl Scratchpad {
         &self,
         canvas: &mut Canvas,
         layout: &Layout,
-        colour: Colour,
+        color: Color,
         with_ids: bool,
     ) -> Result<(), StrError> {
         if !self.ok_xxt {
@@ -47,7 +47,7 @@ impl Scratchpad {
         }
         if self.geo_kind.ndim() == 1 {
             let mut lin_pad = self.clone();
-            draw_edge(canvas, layout, &mut lin_pad, colour);
+            draw_edge(canvas, layout, &mut lin_pad, color);
         } else {
             let Some(edge_kind) = self.geo_kind.edge_kind() else {
                 return Ok(());
@@ -62,7 +62,7 @@ impl Scratchpad {
                         edge_pad.set_xx(i, j, self.xxt.get(j, m));
                     }
                 }
-                draw_edge(canvas, layout, &mut edge_pad, colour);
+                draw_edge(canvas, layout, &mut edge_pad, color);
             }
         }
         if with_ids {
@@ -85,7 +85,7 @@ impl Scratchpad {
     ///
     /// * `canvas` -- where to draw the shape
     /// * `camera` -- projects the model coordinates to page pixels
-    /// * `colour` -- color of the edges
+    /// * `color` -- color of the edges
     /// * `with_ids` -- draw the IDs of the nodes
     ///
     /// # Notes
@@ -99,7 +99,7 @@ impl Scratchpad {
         &self,
         canvas: &mut Canvas,
         camera: &Camera3D,
-        colour: Colour,
+        color: Color,
         with_ids: bool,
     ) -> Result<(), StrError> {
         if !self.ok_xxt {
@@ -110,7 +110,7 @@ impl Scratchpad {
         }
         if self.geo_kind.ndim() == 1 {
             let mut lin_pad = self.clone();
-            draw_edge_3d(canvas, camera, &mut lin_pad, colour);
+            draw_edge_3d(canvas, camera, &mut lin_pad, color);
         } else {
             let Some(edge_kind) = self.geo_kind.edge_kind() else {
                 return Ok(());
@@ -125,7 +125,7 @@ impl Scratchpad {
                         edge_pad.set_xx(i, j, self.xxt.get(j, m));
                     }
                 }
-                draw_edge_3d(canvas, camera, &mut edge_pad, colour);
+                draw_edge_3d(canvas, camera, &mut edge_pad, color);
             }
         }
         if with_ids {
@@ -154,10 +154,10 @@ impl Scratchpad {
             let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
             let points = self.node_points_3d();
             camera.fit_to_canvas(&points, 800.0, 600.0, SIMPLE_MARGIN_3D_PX, false, SIMPLE_MARGIN);
-            self.draw_shape_3d(&mut canvas, &camera, Colour::BLACK, true)?;
+            self.draw_shape_3d(&mut canvas, &camera, Color::BLACK, true)?;
         } else {
             let layout = Layout::new((800.0, 600.0), self.bounds_with_margin(), false);
-            self.draw_shape(&mut canvas, &layout, Colour::BLACK, true)?;
+            self.draw_shape(&mut canvas, &layout, Color::BLACK, true)?;
         }
         canvas.save(Path::new(filename)).map_err(|_| "cannot save SVG file")
     }
@@ -208,24 +208,24 @@ fn corner_node_count(class: GeoClass) -> usize {
 }
 
 /// Returns the label size and rim color of node `m`
-fn label_style(m: usize, m_corner_max: usize) -> (f64, Colour) {
+fn label_style(m: usize, m_corner_max: usize) -> (f64, Color) {
     if m < m_corner_max {
-        (10.0, Colour::new(0xff, 0x00, 0x00))
+        (10.0, Color::new(0xff, 0x00, 0x00))
     } else {
-        (8.0, Colour::new(0xff, 0xd7, 0x00))
+        (8.0, Color::new(0xff, 0xd7, 0x00))
     }
 }
 
 /// Draws a node label with its circular background
-fn draw_label(canvas: &mut Canvas, text: &str, point: [f64; 2], size: f64, rim: Colour) {
+fn draw_label(canvas: &mut Canvas, text: &str, point: [f64; 2], size: f64, rim: Color) {
     let radius = 0.55 * size + 1.5;
-    canvas.circle(point, radius, &Stroke::hairline().with_colour(rim), Some(Colour::WHITE));
+    canvas.circle(point, radius, &Stroke::hairline().with_color(rim), Some(Color::WHITE));
     let text_point = [point[0], point[1] + 0.35 * size];
-    canvas.text(text, text_point, size, Anchor::MiddleBaseline, Colour::BLACK);
+    canvas.text(text, text_point, size, Anchor::MiddleBaseline, Color::BLACK);
 }
 
 /// Draws one edge of a 2D shape, sampling it to handle nonlinear shapes
-fn draw_edge(canvas: &mut Canvas, layout: &Layout, edge_pad: &mut Scratchpad, colour: Colour) {
+fn draw_edge(canvas: &mut Canvas, layout: &Layout, edge_pad: &mut Scratchpad, color: Color) {
     const KSI_MIN: f64 = -1.0; // all Lin shapes go from -1 to +1
     const KSI_DEL: f64 = 2.0;
     let mut x = Tensor1::new();
@@ -239,14 +239,14 @@ fn draw_edge(canvas: &mut Canvas, layout: &Layout, edge_pad: &mut Scratchpad, co
     }
     let stroke = Stroke {
         width: 3.0,
-        colour,
+        color,
         dash: None,
     };
     canvas.polyline(&points, &stroke);
 }
 
 /// Draws one edge of a 3D shape, sampling it to handle nonlinear shapes
-fn draw_edge_3d(canvas: &mut Canvas, camera: &Camera3D, edge_pad: &mut Scratchpad, colour: Colour) {
+fn draw_edge_3d(canvas: &mut Canvas, camera: &Camera3D, edge_pad: &mut Scratchpad, color: Color) {
     const KSI_MIN: f64 = -1.0; // all Lin shapes go from -1 to +1
     const KSI_DEL: f64 = 2.0;
     let mut x = Tensor1::new();
@@ -260,7 +260,7 @@ fn draw_edge_3d(canvas: &mut Canvas, camera: &Camera3D, edge_pad: &mut Scratchpa
     }
     let stroke = Stroke {
         width: 3.0,
-        colour,
+        color,
         dash: None,
     };
     canvas.polyline(&points, &stroke);
@@ -270,7 +270,7 @@ fn draw_edge_3d(canvas: &mut Canvas, camera: &Camera3D, edge_pad: &mut Scratchpa
 
 #[cfg(test)]
 mod tests {
-    use crate::mesh::{Canvas, Colour, Layout};
+    use crate::mesh::{Canvas, Color, Layout};
     use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::GeoKind;
 
@@ -315,7 +315,7 @@ mod tests {
                     pad.draw_shape(
                         &mut Canvas::new(800.0, 600.0),
                         &Layout::new((800.0, 600.0), (0.0, 1.0, 0.0, 1.0), false),
-                        Colour::BLACK,
+                        Color::BLACK,
                         true,
                     )
                     .err(),
@@ -325,7 +325,7 @@ mod tests {
             }
             let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
             let mut canvas = Canvas::new(800.0, 600.0);
-            pad.draw_shape(&mut canvas, &layout, Colour::BLACK, true).unwrap();
+            pad.draw_shape(&mut canvas, &layout, Color::BLACK, true).unwrap();
             if SAVE_FIGURE {
                 let filename = format!("/tmp/gemlab/test_draw_shape_{}.svg", kind.to_string());
                 canvas.save(std::path::Path::new(&filename)).unwrap();
@@ -354,7 +354,7 @@ mod tests {
             let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
             camera.fit_to_canvas(&points, 800.0, 600.0, 36.0, false, 0.1);
             let mut canvas = Canvas::new(800.0, 600.0);
-            pad.draw_shape_3d(&mut canvas, &camera, Colour::BLACK, true).unwrap();
+            pad.draw_shape_3d(&mut canvas, &camera, Color::BLACK, true).unwrap();
             let svg = canvas.finish();
             assert!(
                 svg.contains("<polyline"),
@@ -389,7 +389,7 @@ mod tests {
         let mut canvas = Canvas::new(800.0, 600.0);
         let layout = Layout::new((800.0, 600.0), (0.0, 1.0, 0.0, 1.0), false);
         assert_eq!(
-            pad.draw_shape(&mut canvas, &layout, Colour::BLACK, true).err(),
+            pad.draw_shape(&mut canvas, &layout, Color::BLACK, true).err(),
             Some("all components of the coordinates matrix must be set first")
         );
         assert_eq!(
@@ -398,7 +398,7 @@ mod tests {
         );
         let camera = crate::mesh::Camera3D::new(0.0, 0.0);
         assert_eq!(
-            pad.draw_shape_3d(&mut canvas, &camera, Colour::BLACK, true).err(),
+            pad.draw_shape_3d(&mut canvas, &camera, Color::BLACK, true).err(),
             Some("all components of the coordinates matrix must be set first")
         );
     }
@@ -408,8 +408,8 @@ mod tests {
         let pad = aux::gen_scratchpad_with_coords_aligned(GeoKind::Qua8);
         let mut canvas = Canvas::new(800.0, 600.0);
         let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
-        let colour = Colour::new(0x12, 0x34, 0x56);
-        pad.draw_shape(&mut canvas, &layout, colour, false).unwrap();
+        let color = Color::new(0x12, 0x34, 0x56);
+        pad.draw_shape(&mut canvas, &layout, color, false).unwrap();
         assert!(canvas.finish().contains("stroke=\"#123456\""));
         if SAVE_FIGURE {
             pad.draw_shape_simple("/tmp/gemlab/test_draw_shape_simple.svg").unwrap();

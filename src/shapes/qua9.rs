@@ -32,7 +32,7 @@ use russell_lab::{Matrix, Vector};
 ///
 /// # Notes
 ///
-/// * The reference coordinates range from -1 to +1 with the geometry centred @ 0
+/// * The reference coordinates range from -1 to +1 with the geometry centered @ 0
 /// * The order of edge nodes is such that the normals are outward
 /// * The order of edge nodes corresponds to [super::Lin3] nodes
 /// * This shape is a lower-order version of [super::Qua17]

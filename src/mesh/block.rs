@@ -1,5 +1,5 @@
 use super::{Cell, Mesh, Point};
-use crate::mesh::draw::canvas2d::parse_colour;
+use crate::mesh::draw::canvas2d::parse_color;
 use crate::mesh::draw::{Camera3D, Canvas, Layout, Stroke};
 use crate::mesh::PointId;
 use crate::shapes::{GeoClass, GeoKind, Scratchpad, HEX_EDGE_TO_FACE};
@@ -60,7 +60,7 @@ pub enum Constraint3d {
     CylinderZ(f64, f64, f64),
 }
 
-/// Defines a zero distance to consider point coincident with centre or circle/cylinder
+/// Defines a zero distance to consider point coincident with center or circle/cylinder
 const TOL_DISTANCE: f64 = 1e-8;
 
 /// Defines a polygon on polyhedron that can be split into smaller shapes
@@ -375,7 +375,7 @@ impl Block {
         keys.sort();
         let circle_stroke = Stroke {
             width: 7.0,
-            colour: parse_colour("#bfbfbf"),
+            color: parse_color("#bfbfbf"),
             dash: None,
         };
         for key in keys {
@@ -385,7 +385,7 @@ impl Block {
                 }
             }
         }
-        self.pad.draw_shape(canvas, layout, parse_colour("#046002"), with_ids)?;
+        self.pad.draw_shape(canvas, layout, parse_color("#046002"), with_ids)?;
         Ok(())
     }
 
@@ -405,7 +405,7 @@ impl Block {
         let (xmin, xmax) = self.pad_limits();
         let cylinder_stroke = Stroke {
             width: 7.0,
-            colour: parse_colour("#bfbfbf"),
+            color: parse_color("#bfbfbf"),
             dash: None,
         };
 
@@ -427,7 +427,7 @@ impl Block {
             draw_cylinder(canvas, camera, axis_start, axis_end, radius, &cylinder_stroke);
         }
         self.pad
-            .draw_shape_3d(canvas, camera, parse_colour("#046002"), with_ids)?;
+            .draw_shape_3d(canvas, camera, parse_color("#046002"), with_ids)?;
         Ok(())
     }
 
@@ -1373,15 +1373,15 @@ fn draw_cylinder(canvas: &mut Canvas, camera: &Camera3D, a: [f64; 3], b: [f64; 3
     };
     let e2 = cross(unit, e1);
 
-    let circle = |centre: [f64; 3]| -> Vec<[f64; 2]> {
+    let circle = |center: [f64; 3]| -> Vec<[f64; 2]> {
         (0..=NSEG)
             .map(|k| {
                 let angle = 2.0 * PI * (k as f64) / (NSEG as f64);
                 let (sin, cos) = angle.sin_cos();
                 let point = [
-                    centre[0] + radius * (cos * e1[0] + sin * e2[0]),
-                    centre[1] + radius * (cos * e1[1] + sin * e2[1]),
-                    centre[2] + radius * (cos * e1[2] + sin * e2[2]),
+                    center[0] + radius * (cos * e1[0] + sin * e2[0]),
+                    center[1] + radius * (cos * e1[1] + sin * e2[1]),
+                    center[2] + radius * (cos * e1[2] + sin * e2[2]),
                 ];
                 camera.map(point)
             })
@@ -1429,7 +1429,7 @@ fn normalize(a: [f64; 3]) -> Option<[f64; 3]> {
 mod tests {
     use super::{ArgsRing, Block, Constraint2d, Constraint3d};
     use crate::geometry::point_point_distance;
-    use crate::mesh::draw::{Camera3D, Canvas, Colour, Layout, Stroke};
+    use crate::mesh::draw::{Camera3D, Canvas, Color, Layout, Stroke};
     use crate::mesh::{Draw, Mesh, Samples};
     use crate::shapes::GeoKind;
     use russell_lab::math::{PI, SQRT_2};
@@ -1440,15 +1440,15 @@ mod tests {
     fn draw_ring(mesh: &Mesh, args: &ArgsRing, filename: &str) {
         let stroke = Stroke {
             width: 7.0,
-            colour: Colour::new(0xbf, 0xbf, 0xbf),
+            color: Color::new(0xbf, 0xbf, 0xbf),
             dash: None,
         };
         let mut draw = Draw::new();
         draw.set_annotation(|canvas: &mut Canvas, layout: &Layout| {
-            let centre = layout.map([0.0, 0.0]);
-            canvas.circle(centre, args.rmin * layout.scale(), &stroke, None);
-            canvas.circle(centre, 0.5 * (args.rmax + args.rmin) * layout.scale(), &stroke, None);
-            canvas.circle(centre, args.rmax * layout.scale(), &stroke, None);
+            let center = layout.map([0.0, 0.0]);
+            canvas.circle(center, args.rmin * layout.scale(), &stroke, None);
+            canvas.circle(center, 0.5 * (args.rmax + args.rmin) * layout.scale(), &stroke, None);
+            canvas.circle(center, args.rmax * layout.scale(), &stroke, None);
         })
         .all(mesh, filename)
         .unwrap();
@@ -1477,17 +1477,10 @@ mod tests {
         draw.all(&mesh, filename).unwrap();
     }
 
-    fn draw_cylinder_test(
-        canvas: &mut Canvas,
-        camera: &Camera3D,
-        a: [f64; 3],
-        b: [f64; 3],
-        radius: f64,
-        colour: Colour,
-    ) {
+    fn draw_cylinder_test(canvas: &mut Canvas, camera: &Camera3D, a: [f64; 3], b: [f64; 3], radius: f64, color: Color) {
         let stroke = Stroke {
             width: 1.0,
-            colour,
+            color,
             dash: None,
         };
         super::draw_cylinder(canvas, camera, a, b, radius, &stroke);
@@ -1693,9 +1686,9 @@ mod tests {
         assert!(svg.contains("stroke=\"#bfbfbf\""));
         assert!(svg.contains("stroke-width=\"7\""));
         assert!(svg.contains("fill=\"none\""));
-        let centre = layout.map([1.0, 1.0]);
-        assert!((attribute(&svg, "cx") - centre[0]).abs() < 5e-4);
-        assert!((attribute(&svg, "cy") - centre[1]).abs() < 5e-4);
+        let center = layout.map([1.0, 1.0]);
+        assert!((attribute(&svg, "cx") - center[0]).abs() < 5e-4);
+        assert!((attribute(&svg, "cy") - center[1]).abs() < 5e-4);
         assert!((attribute(&svg, "r") - 2.0 * layout.scale()).abs() < 5e-4);
 
         // pad edges and node ids
@@ -2917,7 +2910,7 @@ mod tests {
                     [cen_minus, 0.0, -half_l],
                     [cen_minus, 0.0, half_l],
                     r,
-                    Colour::new(0xff, 0x00, 0x00),
+                    Color::new(0xff, 0x00, 0x00),
                 );
                 draw_cylinder_test(
                     canvas,
@@ -2925,7 +2918,7 @@ mod tests {
                     [cen_plus, 0.0, -half_l],
                     [cen_plus, 0.0, half_l],
                     r,
-                    Colour::new(0x00, 0xff, 0x00),
+                    Color::new(0x00, 0xff, 0x00),
                 );
                 draw_cylinder_test(
                     canvas,
@@ -2933,7 +2926,7 @@ mod tests {
                     [0.0, cen_minus, -half_l],
                     [0.0, cen_minus, half_l],
                     r,
-                    Colour::new(0x00, 0x00, 0xff),
+                    Color::new(0x00, 0x00, 0xff),
                 );
                 draw_cylinder_test(
                     canvas,
@@ -2941,7 +2934,7 @@ mod tests {
                     [0.0, cen_plus, -half_l],
                     [0.0, cen_plus, half_l],
                     r,
-                    Colour::new(0xff, 0x00, 0xff),
+                    Color::new(0xff, 0x00, 0xff),
                 );
             });
         }
@@ -3034,7 +3027,7 @@ mod tests {
                         [-half_l, 0.0, cen_minus],
                         [half_l, 0.0, cen_minus],
                         r,
-                        Colour::new(0xff, 0x00, 0x00),
+                        Color::new(0xff, 0x00, 0x00),
                     );
                     draw_cylinder_test(
                         canvas,
@@ -3042,7 +3035,7 @@ mod tests {
                         [0.0, -half_l, cen_plus],
                         [0.0, half_l, cen_plus],
                         r,
-                        Colour::new(0x00, 0xff, 0x00),
+                        Color::new(0x00, 0xff, 0x00),
                     );
                 },
             );

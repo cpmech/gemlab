@@ -106,7 +106,7 @@ fn block_node_points_3d_fits_the_camera_from_outside_the_crate() {
     assert!(svg.starts_with("<svg"), "the output is not an SVG document");
     // the 12 pad edges, each sampled into a polyline
     assert_eq!(svg.matches("<polyline").count(), 12, "the pad edges are missing");
-    assert!(svg.contains("stroke=\"#046002\""), "the pad edge colour is missing");
+    assert!(svg.contains("stroke=\"#046002\""), "the pad edge color is missing");
     assert!(svg.contains(">0</text>"), "the first node id is missing");
     assert!(svg.contains(">19</text>"), "the last node id is missing");
 }

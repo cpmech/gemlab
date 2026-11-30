@@ -1,4 +1,4 @@
-use super::draw::canvas2d::{draw_cell_outline, draw_lattice, edge_path, parse_colour};
+use super::draw::canvas2d::{draw_cell_outline, draw_lattice, edge_path, parse_color};
 use super::draw::{Camera3D, Canvas, Layout, Stroke};
 use super::Mesh;
 use crate::geometry::{in_tetrahedron, in_triangle, tetrahedron_coords, triangle_coords};
@@ -376,37 +376,37 @@ impl<'a> GridCells<'a> {
         // container cells
         let stroke = Stroke {
             width: MEDIUM_PX,
-            colour: parse_colour("#fcb827"),
+            color: parse_color("#fcb827"),
             dash: None,
         };
-        let container_fill = parse_colour("#fefddc");
+        let container_fill = parse_color("#fefddc");
         for &cell_id in &container_cells {
             draw_cell_outline(self.mesh, cell_id, layout, &stroke, Some(container_fill), canvas);
         }
 
         // large cells
-        let large_fill = parse_colour("#fffca3");
+        let large_fill = parse_color("#fffca3");
         for &cell_id in &large_cells {
             draw_cell_outline(self.mesh, cell_id, layout, &stroke, Some(large_fill), canvas);
         }
 
         // cell ids at the cell centers
         if with_ids {
-            let colour = parse_colour("#f16100");
+            let color = parse_color("#f16100");
             for &cell_id in container_cells.iter().chain(large_cells.iter()) {
                 let Some(cell) = self.mesh.cells.get(cell_id) else {
                     continue;
                 };
-                let mut centre = [0.0; 2];
+                let mut center = [0.0; 2];
                 for &point_id in &cell.points {
-                    centre[0] += self.mesh.points[point_id].coords[0];
-                    centre[1] += self.mesh.points[point_id].coords[1];
+                    center[0] += self.mesh.points[point_id].coords[0];
+                    center[1] += self.mesh.points[point_id].coords[1];
                 }
                 let ndiv = cell.points.len() as f64;
-                centre[0] /= ndiv;
-                centre[1] /= ndiv;
+                center[0] /= ndiv;
+                center[1] /= ndiv;
                 let label = format!("{}", cell.id);
-                canvas.text(&label, layout.map(centre), 8.0, Anchor::MiddleBaseline, colour);
+                canvas.text(&label, layout.map(center), 8.0, Anchor::MiddleBaseline, color);
             }
         }
 
@@ -441,39 +441,39 @@ impl<'a> GridCells<'a> {
         // container cells
         let stroke = Stroke {
             width: MEDIUM_PX,
-            colour: parse_colour("#fcb827"),
+            color: parse_color("#fcb827"),
             dash: None,
         };
-        let container_fill = parse_colour("#fefddc");
+        let container_fill = parse_color("#fefddc");
         for &cell_id in &container_cells {
             draw_cell_3d(self.mesh, canvas, camera, cell_id, &stroke, Some(container_fill));
         }
 
         // large cells
-        let large_fill = parse_colour("#fffca3");
+        let large_fill = parse_color("#fffca3");
         for &cell_id in &large_cells {
             draw_cell_3d(self.mesh, canvas, camera, cell_id, &stroke, Some(large_fill));
         }
 
         // cell ids at the cell centers
         if with_ids {
-            let colour = parse_colour("#f16100");
+            let color = parse_color("#f16100");
             for &cell_id in container_cells.iter().chain(large_cells.iter()) {
                 let Some(cell) = self.mesh.cells.get(cell_id) else {
                     continue;
                 };
-                let mut centre = [0.0; 3];
+                let mut center = [0.0; 3];
                 for &point_id in &cell.points {
                     for i in 0..3 {
-                        centre[i] += self.mesh.points[point_id].coords[i];
+                        center[i] += self.mesh.points[point_id].coords[i];
                     }
                 }
                 let ndiv = cell.points.len() as f64;
                 for i in 0..3 {
-                    centre[i] /= ndiv;
+                    center[i] /= ndiv;
                 }
                 let label = format!("{}", cell.id);
-                canvas.text(&label, camera.map(centre), 8.0, Anchor::MiddleBaseline, colour);
+                canvas.text(&label, camera.map(center), 8.0, Anchor::MiddleBaseline, color);
             }
         }
         Ok(())
@@ -550,7 +550,7 @@ fn draw_cell_3d(
     camera: &Camera3D,
     cell_id: usize,
     stroke: &Stroke,
-    fill: Option<figsvg::Colour>,
+    fill: Option<figsvg::Color>,
 ) {
     let Some(cell) = mesh.cells.get(cell_id) else {
         return;
@@ -562,7 +562,7 @@ fn draw_cell_3d(
     };
 
     // fill the corner polygon when the cell has an area
-    if let Some(fill_colour) = fill {
+    if let Some(fill_color) = fill {
         if kind.nedge() > 0 {
             let mut corners = Vec::with_capacity(kind.nedge());
             for e in 0..kind.nedge() {
@@ -571,10 +571,10 @@ fn draw_cell_3d(
             }
             let fill_stroke = Stroke {
                 width: 0.0,
-                colour: fill_colour,
+                color: fill_color,
                 dash: None,
             };
-            canvas.polygon(&corners, &fill_stroke, Some(fill_colour));
+            canvas.polygon(&corners, &fill_stroke, Some(fill_color));
         }
     }
 

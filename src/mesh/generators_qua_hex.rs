@@ -1144,7 +1144,7 @@ mod tests {
     use super::Structured;
     use crate::geometry::point_point_distance;
     use crate::graph::GraphUnd;
-    use crate::mesh::{Blocks2d, Blocks3d, Colour, Constraint2d, Constraint3d, Draw, Mesh, Stroke};
+    use crate::mesh::{Blocks2d, Blocks3d, Color, Constraint2d, Constraint3d, Draw, Mesh, Stroke};
     use crate::shapes::GeoKind;
     use russell_lab::{approx_eq, array_approx_eq};
 
@@ -1347,7 +1347,7 @@ mod tests {
             draw.set_size(1000.0, 1000.0).set_annotation_3d(|canvas, camera| {
                 let stroke = Stroke {
                     width: 1.0,
-                    colour: Colour::new(0xd6, 0x8b, 0x13),
+                    color: Color::new(0xd6, 0x8b, 0x13),
                     dash: None,
                 };
                 const NSEG: usize = 32;

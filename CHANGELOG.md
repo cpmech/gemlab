@@ -62,6 +62,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   it as the drawing backend. `plotpy` remains a transitive dependency through
   `tritet` 3.4, so this is not a `plotpy`-free dependency tree, but nothing in
   `gemlab`'s drawing path uses it.
+- **Breaking:** `figsvg` 0.1.0 spells its color type `Color` and its builders
+  `with_color`, so the re-exported type is now `gemlab::mesh::Color`. The older
+  British spellings are gone, with no aliases left behind.
 
 ### Removed
 
@@ -92,7 +95,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `map`, `project`, `depth`, `centroid_depth`, and the
   `ISO_YAW_DEG`/`ISO_PITCH_DEG` constants).
 - Public `Style2D`, `Style3D`, `Layout`, and `Camera3D` in `gemlab::mesh` and in
-  the prelude, plus the `figsvg` re-exports `Anchor`, `Canvas`, `Colour`,
+  the prelude, plus the `figsvg` re-exports `Anchor`, `Canvas`, `Color`,
   `Stroke`, and `Transform`.
 - `Draw::set_cutaway(Option<[f64; 4]>)`, a half-space `n · x <= d`. The removed
   half-space is clipped with Sutherland–Hodgman and capped, and its point dots,

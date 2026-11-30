@@ -805,7 +805,7 @@ impl Unstructured {
 mod tests {
     use super::*;
     use crate::geometry::point_point_distance;
-    use crate::mesh::{At, Camera3D, Canvas, Colour, Draw, Features, Samples, Stroke};
+    use crate::mesh::{At, Camera3D, Canvas, Color, Draw, Features, Samples, Stroke};
     use crate::util::any_x;
     use russell_lab::approx_eq;
     use serial_test::serial; // because the trigen/tetgen C libraries are not thread-safe
@@ -1507,7 +1507,7 @@ mod tests {
         const NSEG: usize = 48;
         let stroke = Stroke {
             width: 1.0,
-            colour: Colour::new(0xff, 0x00, 0x00),
+            color: Color::new(0xff, 0x00, 0x00),
             dash: None,
         };
         let z = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
@@ -1515,12 +1515,12 @@ mod tests {
         if length <= 0.0 {
             return;
         }
-        for centre in [a, b] {
+        for center in [a, b] {
             let mut points = Vec::with_capacity(NSEG + 1);
             for k in 0..=NSEG {
                 let angle = 2.0 * std::f64::consts::PI * (k as f64) / (NSEG as f64);
                 let (sin, cos) = angle.sin_cos();
-                points.push(camera.map([centre[0] + radius * cos, centre[1] + radius * sin, centre[2]]));
+                points.push(camera.map([center[0] + radius * cos, center[1] + radius * sin, center[2]]));
             }
             canvas.polyline(&points, &stroke);
         }

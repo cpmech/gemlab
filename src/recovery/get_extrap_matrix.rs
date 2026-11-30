@@ -718,7 +718,7 @@ const TR_PINV_HXI_HEX_LEGENDRE_64: [[f64; 4]; 64] = [
 mod tests {
     use super::get_extrap_matrix;
     use crate::integ::Gauss;
-    use crate::mesh::{Camera3D, Canvas, Colour, Stroke};
+    use crate::mesh::{Camera3D, Canvas, Color, Stroke};
     use crate::recovery::{get_interp_matrix, get_points_coords};
     use crate::shapes::{GeoClass, GeoKind, Scratchpad};
     use russell_lab::math::PI;
@@ -816,7 +816,7 @@ mod tests {
         let mut canvas = Canvas::new(600.0, 400.0);
         let stroke = Stroke {
             width: 0.3,
-            colour: Colour::new(0x1f, 0x77, 0xb4),
+            color: Color::new(0x1f, 0x77, 0xb4),
             dash: None,
         };
         for (panel, points) in [(0usize, &corrected), (1usize, &uncorrected)] {
@@ -849,7 +849,7 @@ mod tests {
                 [150.0 + 300.0 * (panel as f64), 20.0],
                 12.0,
                 figsvg::Anchor::MiddleBaseline,
-                Colour::BLACK,
+                Color::BLACK,
             );
         }
         canvas.save(std::path::Path::new(filename)).unwrap();

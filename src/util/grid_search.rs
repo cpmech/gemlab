@@ -1,7 +1,7 @@
 use super::num_divisions;
 use crate::geometry::{point_circle_distance, point_cylinder_distance, point_line_distance, point_point_distance};
-use crate::mesh::canvas2d::{parse_colour, LATTICE_LINE_COLOUR};
-use crate::mesh::{draw_lattice, Camera3D, Canvas, Colour, Layout, Stroke};
+use crate::mesh::canvas2d::{parse_color, LATTICE_LINE_COLOR};
+use crate::mesh::{draw_lattice, Camera3D, Canvas, Color, Layout, Stroke};
 use crate::StrError;
 use figsvg::Anchor;
 use russell_lab::math::{SQRT_2, SQRT_3};
@@ -636,10 +636,10 @@ impl GridSearch {
         }
 
         const MARKER_RADIUS: f64 = 2.5;
-        let marker_fill = Colour::new(0xfa, 0xb3, 0x2f);
+        let marker_fill = Color::new(0xfa, 0xb3, 0x2f);
         let marker_stroke = Stroke {
             width: 0.5,
-            colour: Colour::BLACK,
+            color: Color::BLACK,
             dash: None,
         };
         for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
@@ -657,13 +657,13 @@ impl GridSearch {
 
         // draw the item ids
         if with_ids {
-            let colour = Colour::new(0xcd, 0x00, 0x00);
+            let color = Color::new(0xcd, 0x00, 0x00);
             for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
                 let container = &self.containers[key];
                 for id in item_ids {
                     let x = &container[id];
                     let label = format!("{id}");
-                    canvas.text(&label, layout.map([x[0], x[1]]), 8.0, Anchor::MiddleBaseline, colour);
+                    canvas.text(&label, layout.map([x[0], x[1]]), 8.0, Anchor::MiddleBaseline, color);
                 }
             }
         }
@@ -684,7 +684,7 @@ impl GridSearch {
         // draw the search lattice in all three directions
         let stroke = Stroke {
             width: figsvg::HAIRLINE_PX,
-            colour: parse_colour(LATTICE_LINE_COLOUR),
+            color: parse_color(LATTICE_LINE_COLOR),
             dash: None,
         };
         for i in 0..=self.ndiv[0] {
@@ -733,10 +733,10 @@ impl GridSearch {
         }
 
         const MARKER_RADIUS: f64 = 2.5;
-        let marker_fill = Colour::new(0xfa, 0xb3, 0x2f);
+        let marker_fill = Color::new(0xfa, 0xb3, 0x2f);
         let marker_stroke = Stroke {
             width: 0.5,
-            colour: Colour::BLACK,
+            color: Color::BLACK,
             dash: None,
         };
         for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
@@ -754,7 +754,7 @@ impl GridSearch {
 
         // draw the item ids
         if with_ids {
-            let colour = Colour::new(0xcd, 0x00, 0x00);
+            let color = Color::new(0xcd, 0x00, 0x00);
             for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
                 let container = &self.containers[key];
                 for id in item_ids {
@@ -765,7 +765,7 @@ impl GridSearch {
                         camera.map([x[0], x[1], x[2]]),
                         8.0,
                         Anchor::MiddleBaseline,
-                        colour,
+                        color,
                     );
                 }
             }

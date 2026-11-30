@@ -876,7 +876,7 @@ mod tests {
     // Developer figures for the integration points
 
     use crate::mesh::canvas2d::draw_frame;
-    use crate::mesh::{Camera3D, Canvas, Colour, Layout, Stroke};
+    use crate::mesh::{Camera3D, Canvas, Color, Layout, Stroke};
 
     const SAVE_FIGURE: bool = false;
 
@@ -886,7 +886,7 @@ mod tests {
         let layout = Layout::new((500.0, 500.0), (-0.1, 1.1, -0.1, 1.1), false);
         let outline = Stroke {
             width: 2.0,
-            colour: Colour::BLACK,
+            color: Color::BLACK,
             dash: None,
         };
         draw_frame(&layout, &mut canvas);
@@ -900,20 +900,20 @@ mod tests {
         let gap = 0.015 * layout.scale();
         for (i, point) in gauss.data.iter().enumerate() {
             let at = layout.map([point[0], point[1]]);
-            canvas.circle(at, radius, &Stroke::hairline(), Some(Colour::BLACK));
+            canvas.circle(at, radius, &Stroke::hairline(), Some(Color::BLACK));
             canvas.text(
                 &format!("{}", 1 + i),
                 [at[0], at[1] + gap],
                 12.0,
                 figsvg::Anchor::MiddleBottom,
-                Colour::new(0xeb, 0x07, 0x07),
+                Color::new(0xeb, 0x07, 0x07),
             );
             canvas.text(
                 &format!("({:.3}, {:.3})", point[0], point[1]),
                 [at[0], at[1] - gap],
                 10.0,
                 figsvg::Anchor::MiddleTop,
-                Colour::BLACK,
+                Color::BLACK,
             );
         }
         canvas.text(
@@ -921,14 +921,14 @@ mod tests {
             [250.0, 485.0],
             12.0,
             figsvg::Anchor::MiddleBaseline,
-            Colour::BLACK,
+            Color::BLACK,
         );
         canvas.text(
             "\u{3be}2",
             [12.0, 250.0],
             12.0,
             figsvg::Anchor::MiddleBaseline,
-            Colour::BLACK,
+            Color::BLACK,
         );
         canvas.save(std::path::Path::new(filename)).unwrap();
     }
@@ -939,7 +939,7 @@ mod tests {
         let layout = Layout::new((500.0, 500.0), (-1.1, 1.1, -1.1, 1.1), false);
         let outline = Stroke {
             width: 2.0,
-            colour: Colour::BLACK,
+            color: Color::BLACK,
             dash: None,
         };
         draw_frame(&layout, &mut canvas);
@@ -956,20 +956,20 @@ mod tests {
         let gap = 0.03 * layout.scale();
         for (i, point) in gauss.data.iter().enumerate() {
             let at = layout.map([point[0], point[1]]);
-            canvas.circle(at, radius, &Stroke::hairline(), Some(Colour::BLACK));
+            canvas.circle(at, radius, &Stroke::hairline(), Some(Color::BLACK));
             canvas.text(
                 &format!("{}", 1 + i),
                 [at[0], at[1] + gap],
                 12.0,
                 figsvg::Anchor::MiddleBottom,
-                Colour::new(0xeb, 0x07, 0x07),
+                Color::new(0xeb, 0x07, 0x07),
             );
             canvas.text(
                 &format!("({:.3}, {:.3})", point[0], point[1]),
                 [at[0], at[1] - gap],
                 10.0,
                 figsvg::Anchor::MiddleTop,
-                Colour::BLACK,
+                Color::BLACK,
             );
         }
         canvas.text(
@@ -977,14 +977,14 @@ mod tests {
             [250.0, 485.0],
             12.0,
             figsvg::Anchor::MiddleBaseline,
-            Colour::BLACK,
+            Color::BLACK,
         );
         canvas.text(
             "\u{3be}2",
             [12.0, 250.0],
             12.0,
             figsvg::Anchor::MiddleBaseline,
-            Colour::BLACK,
+            Color::BLACK,
         );
         canvas.save(std::path::Path::new(filename)).unwrap();
     }
@@ -1043,7 +1043,7 @@ mod tests {
         let mut canvas = Canvas::new(500.0, 500.0);
         let stroke = Stroke {
             width: 2.0,
-            colour: Colour::BLACK,
+            color: Color::BLACK,
             dash: None,
         };
         for (a, b) in edges {
@@ -1051,13 +1051,13 @@ mod tests {
         }
         for (i, point) in gauss.data.iter().enumerate() {
             let at = camera.map([point[0], point[1], point[2]]);
-            canvas.circle(at, 2.5, &Stroke::hairline(), Some(Colour::new(0xff, 0x00, 0x00)));
+            canvas.circle(at, 2.5, &Stroke::hairline(), Some(Color::new(0xff, 0x00, 0x00)));
             canvas.text(
                 &format!("{}", 1 + i),
                 at,
                 12.0,
                 figsvg::Anchor::MiddleBaseline,
-                Colour::new(0xeb, 0x07, 0x07),
+                Color::new(0xeb, 0x07, 0x07),
             );
         }
         canvas.save(std::path::Path::new(filename)).unwrap();

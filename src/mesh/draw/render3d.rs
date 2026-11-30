@@ -18,7 +18,7 @@ use super::viewport::nice_ticks;
 use crate::mesh::{Mesh, Point};
 use crate::shapes::GeoKind;
 use crate::StrError;
-use figsvg::{Anchor, Canvas, Colour, Stroke, HAIRLINE_PX};
+use figsvg::{Anchor, Canvas, Color, Stroke, HAIRLINE_PX};
 use std::collections::BTreeMap;
 
 /// Margin between the projected model and the canvas edge, in page pixels.
@@ -31,58 +31,58 @@ const LIGHT_DIRECTION: [f64; 3] = [-0.4, -0.6, 0.8];
 const FEATURE_COSINE: f64 = 0.866_025_403_784_438_6;
 
 /// Dark (unlit) cool slate used for exterior faces.
-const COOL_BASE: Colour = Colour::new(0x26, 0x34, 0x45);
+const COOL_BASE: Color = Color::new(0x26, 0x34, 0x45);
 
 /// Light (lit) cool slate used for exterior faces.
-const COOL_HIGHLIGHT: Colour = Colour::new(0xb6, 0xc8, 0xda);
+const COOL_HIGHLIGHT: Color = Color::new(0xb6, 0xc8, 0xda);
 
 /// Dark (unlit) warm amber used for faces exposed by the cutaway.
-const WARM_BASE: Colour = Colour::new(0x8f, 0x33, 0x14);
+const WARM_BASE: Color = Color::new(0x8f, 0x33, 0x14);
 
 /// Light (lit) warm amber used for faces exposed by the cutaway.
-const WARM_HIGHLIGHT: Colour = Colour::new(0xff, 0xbe, 0x84);
+const WARM_HIGHLIGHT: Color = Color::new(0xff, 0xbe, 0x84);
 
 /// Thin stroke around every shaded face polygon.
-const FACE_INK: Colour = Colour::new(0x1b, 0x28, 0x36);
+const FACE_INK: Color = Color::new(0x1b, 0x28, 0x36);
 
 /// Thick stroke of the feature edges.
-const FEATURE_INK: Colour = Colour::new(0x0f, 0x17, 0x2a);
+const FEATURE_INK: Color = Color::new(0x0f, 0x17, 0x2a);
 
 /// Warm stroke of the cross-section outline drawn over the cut faces.
-const CUT_INK: Colour = Colour::new(0xb4, 0x53, 0x09);
+const CUT_INK: Color = Color::new(0xb4, 0x53, 0x09);
 
 /// Fill of the cross-section faces in the book style.
-const CUT_BOOK_FILL: Colour = Colour::new(0xee, 0xf2, 0xf7);
+const CUT_BOOK_FILL: Color = Color::new(0xee, 0xf2, 0xf7);
 
 /// Fill of the node markers.
-const NODE_INK: Colour = Colour::new(0x1f, 0x29, 0x37);
+const NODE_INK: Color = Color::new(0x1f, 0x29, 0x37);
 
 /// Stroke of the normal-vector arrows, matching the diagnostic layers.
-const NORMAL_INK: Colour = Colour::new(0xf4, 0x00, 0xf4);
+const NORMAL_INK: Color = Color::new(0xf4, 0x00, 0xf4);
 
 /// Stroke of the boundary-edge layer, matching the diagnostic layers.
-const BOUNDARY_INK: Colour = Colour::new(0x00, 0x1a, 0x9e);
+const BOUNDARY_INK: Color = Color::new(0x00, 0x1a, 0x9e);
 
-/// Colour of the floor grid in the book style.
-const GRID_INK_BOOK: Colour = Colour::new(0xcb, 0xd5, 0xe1);
+/// Color of the floor grid in the book style.
+const GRID_INK_BOOK: Color = Color::new(0xcb, 0xd5, 0xe1);
 
-/// Colour of the floor grid in the shaded style.
-const GRID_INK_SHADED: Colour = Colour::new(0x33, 0x41, 0x55);
+/// Color of the floor grid in the shaded style.
+const GRID_INK_SHADED: Color = Color::new(0x33, 0x41, 0x55);
 
-/// Colour of the labels on the shaded style.
-const LABEL_INK_SHADED: Colour = Colour::new(0xf8, 0xfa, 0xfc);
+/// Color of the labels on the shaded style.
+const LABEL_INK_SHADED: Color = Color::new(0xf8, 0xfa, 0xfc);
 
-/// Colour of the cell ids on the shaded style.
-const CELL_INK_SHADED: Colour = Colour::new(0xfd, 0xe6, 0x8a);
+/// Color of the cell ids on the shaded style.
+const CELL_INK_SHADED: Color = Color::new(0xfd, 0xe6, 0x8a);
 
-/// Colour of the `X` axis of the direction triad.
-const AXIS_X_INK: Colour = Colour::new(0xd6, 0x27, 0x28);
+/// Color of the `X` axis of the direction triad.
+const AXIS_X_INK: Color = Color::new(0xd6, 0x27, 0x28);
 
-/// Colour of the `Y` axis of the direction triad.
-const AXIS_Y_INK: Colour = Colour::new(0x2c, 0xa0, 0x2c);
+/// Color of the `Y` axis of the direction triad.
+const AXIS_Y_INK: Color = Color::new(0x2c, 0xa0, 0x2c);
 
-/// Colour of the `Z` axis of the direction triad.
-const AXIS_Z_INK: Colour = Colour::new(0x1f, 0x77, 0xb4);
+/// Color of the `Z` axis of the direction triad.
+const AXIS_Z_INK: Color = Color::new(0x1f, 0x77, 0xb4);
 
 /// Sentinel marking a polygon vertex inserted by the cutaway clipping.
 const SRC_NONE: usize = usize::MAX;
@@ -1237,19 +1237,19 @@ fn polygon_area(points: &[[f64; 2]]) -> f64 {
 }
 
 /// Returns a stroke that paints nothing, used for fill-only shapes.
-fn no_stroke(colour: Colour) -> Stroke {
+fn no_stroke(color: Color) -> Stroke {
     Stroke {
         width: 0.0,
-        colour,
+        color,
         dash: None,
     }
 }
 
 /// Returns a solid stroke.
-fn solid(width: f64, colour: Colour) -> Stroke {
+fn solid(width: f64, color: Color) -> Stroke {
     Stroke {
         width,
-        colour,
+        color,
         dash: None,
     }
 }
@@ -1313,40 +1313,40 @@ fn grid_stroke(style: Style3D) -> Stroke {
 }
 
 /// Returns the radius, stroke, and fill of a point dot.
-fn point_dot(style: Style3D) -> (f64, Stroke, Colour) {
+fn point_dot(style: Style3D) -> (f64, Stroke, Color) {
     match style {
-        Style3D::Book => (1.6, Stroke::hairline(), Colour::WHITE),
-        Style3D::Shaded => (2.2, solid(0.8, Colour::WHITE), NODE_INK),
+        Style3D::Book => (1.6, Stroke::hairline(), Color::WHITE),
+        Style3D::Shaded => (2.2, solid(0.8, Color::WHITE), NODE_INK),
     }
 }
 
-/// Returns the font size and colour of a point id.
-fn point_label(style: Style3D) -> (f64, Colour) {
+/// Returns the font size and color of a point id.
+fn point_label(style: Style3D) -> (f64, Color) {
     match style {
-        Style3D::Book => (6.5, Colour::BLACK),
+        Style3D::Book => (6.5, Color::BLACK),
         Style3D::Shaded => (7.0, LABEL_INK_SHADED),
     }
 }
 
-/// Returns the font size and colour of a cell id.
-fn cell_label(style: Style3D) -> (f64, Colour) {
+/// Returns the font size and color of a cell id.
+fn cell_label(style: Style3D) -> (f64, Color) {
     match style {
-        Style3D::Book => (7.0, Colour::BLACK),
+        Style3D::Book => (7.0, Color::BLACK),
         Style3D::Shaded => (8.0, CELL_INK_SHADED),
     }
 }
 
-/// Returns the font size and colour of an edge or face marker.
-fn marker_label(style: Style3D) -> (f64, Colour) {
+/// Returns the font size and color of an edge or face marker.
+fn marker_label(style: Style3D) -> (f64, Color) {
     match style {
-        Style3D::Book => (9.0, Colour::BLACK),
+        Style3D::Book => (9.0, Color::BLACK),
         Style3D::Shaded => (9.0, LABEL_INK_SHADED),
     }
 }
 
-/// Returns the fill colour of a shaded face, blending between its base and
+/// Returns the fill color of a shaded face, blending between its base and
 /// highlight with the fixed Lambertian light.
-fn shade_face(is_cut: bool, normal: [f64; 3], light: [f64; 3]) -> Colour {
+fn shade_face(is_cut: bool, normal: [f64; 3], light: [f64; 3]) -> Color {
     let (base, highlight) = if is_cut {
         (WARM_BASE, WARM_HIGHLIGHT)
     } else {
@@ -1359,13 +1359,13 @@ fn shade_face(is_cut: bool, normal: [f64; 3], light: [f64; 3]) -> Colour {
     mix_rgb(base, highlight, intensity)
 }
 
-/// Blends two 8-bit sRGB colours.
-fn mix_rgb(base: Colour, highlight: Colour, t: f64) -> Colour {
+/// Blends two 8-bit sRGB colors.
+fn mix_rgb(base: Color, highlight: Color, t: f64) -> Color {
     let blend = |first: u8, second: u8| -> u8 {
         let value = f64::from(first) + (f64::from(second) - f64::from(first)) * t;
         value.round().clamp(0.0, 255.0) as u8
     };
-    Colour::new(
+    Color::new(
         blend(base.r, highlight.r),
         blend(base.g, highlight.g),
         blend(base.b, highlight.b),
@@ -1390,8 +1390,8 @@ fn draw_scene(
         0.0,
         opts.width,
         opts.height,
-        &no_stroke(Colour::WHITE),
-        Some(Colour::WHITE),
+        &no_stroke(Color::WHITE),
+        Some(Color::WHITE),
     );
 
     if !opts.hide_3d_grid {
@@ -1407,7 +1407,7 @@ fn draw_scene(
     for face in &scene.exterior {
         if opts.show_faces {
             let fill = match opts.style {
-                Style3D::Book => Colour::WHITE,
+                Style3D::Book => Color::WHITE,
                 Style3D::Shaded => shade_face(false, face.normal, light),
             };
             canvas.polygon(&face.screen, &no_stroke(fill), Some(fill));
@@ -1518,7 +1518,7 @@ fn draw_triad(canvas: &mut Canvas, camera: &Camera3D, origin: [f64; 3], size: f6
         return;
     }
     let base = camera.map(origin);
-    for (axis, colour, label) in [
+    for (axis, color, label) in [
         ([1.0, 0.0, 0.0], AXIS_X_INK, "X"),
         ([0.0, 1.0, 0.0], AXIS_Y_INK, "Y"),
         ([0.0, 0.0, 1.0], AXIS_Z_INK, "Z"),
@@ -1529,26 +1529,26 @@ fn draw_triad(canvas: &mut Canvas, camera: &Camera3D, origin: [f64; 3], size: f6
             origin[2] + size * axis[2],
         ];
         let at = camera.map(tip);
-        canvas.line(base, at, &solid(1.33, colour));
-        canvas.text(label, at, 9.0, Anchor::MiddleBaseline, colour);
+        canvas.line(base, at, &solid(1.33, color));
+        canvas.text(label, at, 9.0, Anchor::MiddleBaseline, color);
     }
 }
 
 /// Draws a small arrow from `base` to `tip` in page coordinates.
-fn draw_arrow(canvas: &mut Canvas, base: [f64; 2], tip: [f64; 2], colour: Colour) {
+fn draw_arrow(canvas: &mut Canvas, base: [f64; 2], tip: [f64; 2], color: Color) {
     let (dx, dy) = (tip[0] - base[0], tip[1] - base[1]);
     let length = f64::hypot(dx, dy);
     if !length.is_finite() || length <= 0.0 {
         return;
     }
-    canvas.line(base, tip, &solid(0.53, colour));
+    canvas.line(base, tip, &solid(0.53, color));
     let (ux, uy) = (dx / length, dy / length);
     let head = 5.0f64.min(0.8 * length);
     let half = head / 3.0;
-    let centre = [tip[0] - head * ux, tip[1] - head * uy];
-    let left = [centre[0] - half * uy, centre[1] + half * ux];
-    let right = [centre[0] + half * uy, centre[1] - half * ux];
-    canvas.polygon(&[tip, left, right], &no_stroke(colour), Some(colour));
+    let center = [tip[0] - head * ux, tip[1] - head * uy];
+    let left = [center[0] - half * uy, center[1] + half * ux];
+    let right = [center[0] + half * uy, center[1] - half * ux];
+    canvas.polygon(&[tip, left, right], &no_stroke(color), Some(color));
 }
 
 /// Draws the outward normal vectors of the boundary faces.
@@ -1564,15 +1564,15 @@ fn draw_normal_vectors(canvas: &mut Canvas, camera: &Camera3D, scene: &Scene3D, 
         if hidden_by_cut(scene.cut, &face.points) {
             continue;
         }
-        let Some(centre) = centroid(&face.points) else {
+        let Some(center) = centroid(&face.points) else {
             continue;
         };
         let tip = [
-            centre[0] + size * face.normal[0],
-            centre[1] + size * face.normal[1],
-            centre[2] + size * face.normal[2],
+            center[0] + size * face.normal[0],
+            center[1] + size * face.normal[1],
+            center[2] + size * face.normal[2],
         ];
-        draw_arrow(canvas, camera.map(centre), camera.map(tip), NORMAL_INK);
+        draw_arrow(canvas, camera.map(center), camera.map(tip), NORMAL_INK);
     }
 }
 
@@ -1594,7 +1594,7 @@ fn draw_face_markers(
             by_key.entry(face_key(&face.nodes)).or_insert(index);
         }
     }
-    let (size, colour) = marker_label(opts.style);
+    let (size, color) = marker_label(opts.style);
     let s = diagonal * opts.m_normal_vector_marker;
     for &(marker, p1, p2, p3, p4) in &mesh.marked_faces {
         let key = face_key(&[p1, p2, p3, p4]);
@@ -1605,24 +1605,24 @@ fn draw_face_markers(
         if hidden_by_cut(scene.cut, &face.points) {
             continue;
         }
-        let Some(centre) = centroid(&face.points) else {
+        let Some(center) = centroid(&face.points) else {
             continue;
         };
         let tip = [
-            centre[0] + s * face.normal[0],
-            centre[1] + s * face.normal[1],
-            centre[2] + s * face.normal[2],
+            center[0] + s * face.normal[0],
+            center[1] + s * face.normal[1],
+            center[2] + s * face.normal[2],
         ];
-        let base_page = camera.map(centre);
+        let base_page = camera.map(center);
         let tip_page = camera.map(tip);
-        canvas.line(base_page, tip_page, &solid(0.53, colour));
-        canvas.text(&format!("{marker}"), tip_page, size, Anchor::MiddleBaseline, colour);
+        canvas.line(base_page, tip_page, &solid(0.53, color));
+        canvas.text(&format!("{marker}"), tip_page, size, Anchor::MiddleBaseline, color);
     }
 }
 
 /// Draws the marked edges at their projected midpoints.
 fn draw_edge_markers(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, style: Style3D, cut: Option<CutPlane>) {
-    let (size, colour) = marker_label(style);
+    let (size, color) = marker_label(style);
     for &(marker, p1, p2) in &mesh.marked_edges {
         if p1 >= mesh.points.len() || p2 >= mesh.points.len() {
             continue;
@@ -1636,26 +1636,26 @@ fn draw_edge_markers(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, style:
             }
         }
         let at = camera.map(mid);
-        canvas.text(&format!("{marker}"), at, size, Anchor::MiddleBaseline, colour);
+        canvas.text(&format!("{marker}"), at, size, Anchor::MiddleBaseline, color);
     }
 }
 
-/// Draws the id of every cell at its projected centre.
+/// Draws the id of every cell at its projected center.
 fn draw_cell_ids(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, opts: &RenderOptions, cut: Option<CutPlane>) {
-    let (size, colour) = cell_label(opts.style);
+    let (size, color) = cell_label(opts.style);
     for cell in &mesh.cells {
         let count = cell.points.len();
         if count == 0 {
             continue;
         }
-        let mut centre = [0.0; 3];
+        let mut center = [0.0; 3];
         let mut valid = true;
         for &node in &cell.points {
             match mesh.points.get(node) {
                 Some(point) => {
                     let p = point3(point);
                     for k in 0..3 {
-                        centre[k] += p[k];
+                        center[k] += p[k];
                     }
                 }
                 None => {
@@ -1667,14 +1667,14 @@ fn draw_cell_ids(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, opts: &Ren
         if !valid {
             continue;
         }
-        // the same weighted centres used by the 2D renderer for these kinds
+        // the same weighted centers used by the 2D renderer for these kinds
         if cell.kind == GeoKind::Qua9 || cell.kind == GeoKind::Qua17 {
             if let (Some(a), Some(b)) = (cell.points.first(), cell.points.get(2)) {
                 if a < &mesh.points.len() && b < &mesh.points.len() {
                     let p0 = point3(&mesh.points[*a]);
                     let p2 = point3(&mesh.points[*b]);
                     for k in 0..3 {
-                        centre[k] = (3.0 * p0[k] + p2[k]) / 4.0;
+                        center[k] = (3.0 * p0[k] + p2[k]) / 4.0;
                     }
                 }
             }
@@ -1684,27 +1684,27 @@ fn draw_cell_ids(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, opts: &Ren
                     let p0 = point3(&mesh.points[*a]);
                     let p9 = point3(&mesh.points[*b]);
                     for k in 0..3 {
-                        centre[k] = 0.5 * (p0[k] + p9[k]);
+                        center[k] = 0.5 * (p0[k] + p9[k]);
                     }
                 }
             }
         } else {
             for k in 0..3 {
-                centre[k] /= count as f64;
+                center[k] /= count as f64;
             }
         }
         if let Some(plane) = cut {
-            if plane.side(centre) > plane.eps {
+            if plane.side(center) > plane.eps {
                 continue;
             }
         }
-        let at = camera.map(centre);
+        let at = camera.map(center);
         let msg = if opts.layers.cell_marker {
             format!("{}({})", cell.id, cell.marker)
         } else {
             format!("{}", cell.id)
         };
-        canvas.text(&msg, at, size, Anchor::MiddleBaseline, colour);
+        canvas.text(&msg, at, size, Anchor::MiddleBaseline, color);
     }
 }
 
@@ -1724,7 +1724,7 @@ fn draw_point_dots(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, style: S
 
 /// Draws the id of every point.
 fn draw_point_ids(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, opts: &RenderOptions, cut: Option<CutPlane>) {
-    let (size, colour) = point_label(opts.style);
+    let (size, color) = point_label(opts.style);
     for point in &mesh.points {
         let p = point3(point);
         if let Some(plane) = cut {
@@ -1737,7 +1737,7 @@ fn draw_point_ids(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, opts: &Re
         } else {
             format!("{}", point.id)
         };
-        canvas.text(&msg, camera.map(p), size, Anchor::MiddleBaseline, colour);
+        canvas.text(&msg, camera.map(p), size, Anchor::MiddleBaseline, color);
     }
 }
 
@@ -1963,7 +1963,7 @@ mod tests {
         };
 
         // the feature layer is unchanged: the ring edges are coplanar and the
-        // other 16 edges are perpendicular to their neighbours
+        // other 16 edges are perpendicular to their neighbors
         assert_eq!(scene.edges.iter().filter(|edge| edge.feature).count(), 16);
 
         // only the free edges of the union are open: 4 bottom + 4 top + the 8
@@ -2062,7 +2062,7 @@ mod tests {
         let (svg, _) = render(&mesh, &opts);
         assert_eq!(svg.matches("<polygon").count(), 6);
         assert!(svg.contains(&format!("fill=\"{}\"", CUT_BOOK_FILL.to_hex())));
-        assert!(svg.contains(&format!("stroke=\"{}\"", cut_stroke(Style3D::Book).colour.to_hex())));
+        assert!(svg.contains(&format!("stroke=\"{}\"", cut_stroke(Style3D::Book).color.to_hex())));
 
         // the shaded style paints the same cap with the warm palette
         let mut shaded = opts.clone();

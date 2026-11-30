@@ -1,7 +1,7 @@
 #[cfg(test)]
 pub mod aux {
-    use crate::mesh::canvas2d::parse_colour;
-    use crate::mesh::{Canvas, Colour, Layout, Stroke};
+    use crate::mesh::canvas2d::parse_color;
+    use crate::mesh::{Canvas, Color, Layout, Stroke};
     use crate::shapes::{GeoKind, Scratchpad};
     use russell_lab::generate2d;
     use russell_lab::math::PI;
@@ -194,7 +194,7 @@ pub mod aux {
         canvas.group(Some(figsvg::Transform::translate(10.0, 30.0)), None, |c| {
             let grey = Stroke {
                 width: 2.0,
-                colour: parse_colour("#bfbfbf"),
+                color: parse_color("#bfbfbf"),
                 dash: None,
             };
             c.circle(real.map([0.0, 0.0]), RMIN * real.scale(), &grey, None);
@@ -216,11 +216,11 @@ pub mod aux {
                         real.map([x.get(0), x.get(1)]),
                         2.5,
                         &Stroke::hairline(),
-                        Some(Colour::BLACK),
+                        Some(Color::BLACK),
                     );
                 }
             }
-            c.text("x", [240.0, 560.0], 12.0, figsvg::Anchor::MiddleBaseline, Colour::BLACK);
+            c.text("x", [240.0, 560.0], 12.0, figsvg::Anchor::MiddleBaseline, Color::BLACK);
         });
 
         canvas.group(Some(figsvg::Transform::translate(510.0, 30.0)), None, |c| {
@@ -230,7 +230,7 @@ pub mod aux {
                         natural.map([ksi_0.get(i, j), ksi_1.get(i, j)]),
                         2.5,
                         &Stroke::hairline(),
-                        Some(Colour::BLACK),
+                        Some(Color::BLACK),
                     );
                 }
             }
@@ -239,7 +239,7 @@ pub mod aux {
                 [240.0, 560.0],
                 12.0,
                 figsvg::Anchor::MiddleBaseline,
-                Colour::BLACK,
+                Color::BLACK,
             );
         });
 

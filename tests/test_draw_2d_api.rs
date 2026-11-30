@@ -1,6 +1,6 @@
 //! Verifies that the 2D drawing API is reachable from outside the crate.
 
-use gemlab::mesh::{Canvas, Colour, Draw, Layout, Samples, Stroke, Style2D};
+use gemlab::mesh::{Canvas, Color, Draw, Layout, Samples, Stroke, Style2D};
 use gemlab::prelude::*;
 
 /// Builds a layout using only the prelude, proving that the prelude exports the 2D types.
@@ -25,7 +25,7 @@ fn draw_2d_api_is_public() {
             let _ = layout.scale();
             let _ = layout.bounds();
             let _ = layout.canvas_size();
-            canvas.circle([10.0, 10.0], 1.0, &Stroke::hairline(), Some(Colour::BLACK));
+            canvas.circle([10.0, 10.0], 1.0, &Stroke::hairline(), Some(Color::BLACK));
         });
     draw.all(&mesh, &path).unwrap();
 

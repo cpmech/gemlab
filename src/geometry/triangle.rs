@@ -46,7 +46,7 @@ pub fn in_triangle(zeta: &[f64]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{in_triangle, triangle_coords};
-    use crate::mesh::{Canvas, Colour, Layout, Stroke};
+    use crate::mesh::{Canvas, Color, Layout, Stroke};
 
     /// Draws filled triangles with their ids and writes the SVG file
     fn draw_triangles(filename: &str, triangles: &[[[f64; 2]; 3]]) {
@@ -54,24 +54,24 @@ mod tests {
         let layout = Layout::new((600.0, 600.0), (-0.1, 1.1, -0.1, 1.1), false);
         let stroke = Stroke {
             width: 1.0,
-            colour: Colour::new(0xfc, 0xb8, 0x27),
+            color: Color::new(0xfc, 0xb8, 0x27),
             dash: None,
         };
-        let fill = Colour::new(0xfe, 0xfd, 0xdc);
+        let fill = Color::new(0xfe, 0xfd, 0xdc);
         for (t, triangle) in triangles.iter().enumerate() {
             let points: Vec<[f64; 2]> = triangle.iter().map(|p| layout.map(*p)).collect();
             canvas.polygon(&points, &stroke, Some(fill));
-            let mut centre = [0.0; 2];
+            let mut center = [0.0; 2];
             for p in &points {
-                centre[0] += p[0] / 3.0;
-                centre[1] += p[1] / 3.0;
+                center[0] += p[0] / 3.0;
+                center[1] += p[1] / 3.0;
             }
             canvas.text(
                 &format!("{t}"),
-                centre,
+                center,
                 10.0,
                 figsvg::Anchor::MiddleBaseline,
-                Colour::BLACK,
+                Color::BLACK,
             );
         }
         canvas.save(std::path::Path::new(filename)).unwrap();

@@ -1,7 +1,7 @@
 use crate::mesh::Layout;
 use crate::StrError;
 use figsvg::annotate::arrow_head;
-use figsvg::{Anchor, Canvas, Colour, Stroke, Transform, MEDIUM_PX};
+use figsvg::{Anchor, Canvas, Color, Stroke, Transform, MEDIUM_PX};
 use russell_lab::AsArray2D;
 use russell_lab::{Matrix, NumMatrix};
 use std::cmp;
@@ -434,7 +434,7 @@ impl GraphDir {
         // node circles: no fill and a rim of 0.8 px
         let stroke_n = Stroke::hairline()
             .with_width(0.8)
-            .with_colour(Colour::new(0xb4, 0x0b, 0x00));
+            .with_color(Color::new(0xb4, 0x0b, 0x00));
         let radius_px = radius * layout.scale();
         for point in coords {
             canvas.circle(layout.map([point[0], point[1]]), radius_px, &stroke_n, None);
@@ -448,7 +448,7 @@ impl GraphDir {
         // draw edges and collect the edge labels (drawn after the node labels below)
         let stroke_e = Stroke::hairline()
             .with_width(MEDIUM_PX)
-            .with_colour(Colour::new(0x47, 0x47, 0x47));
+            .with_color(Color::new(0x47, 0x47, 0x47));
         let mut edge_labels: Vec<([f64; 2], String, bool)> = Vec::new();
         let nedge = self.edges.nrow();
         for k in 0..nedge {
@@ -494,7 +494,7 @@ impl GraphDir {
         }
 
         // node labels on top of the edges; the baseline sits below the anchor point so
-        // that the text is vertically centred on the node
+        // that the text is vertically centered on the node
         let node_label_px = 8.0;
         for (i, point) in coords.iter().enumerate() {
             let mut lbl = &format!("{}", i);
@@ -503,7 +503,7 @@ impl GraphDir {
             }
             let at = layout.map([point[0], point[1]]);
             let at = [at[0], at[1] + 0.35 * node_label_px];
-            canvas.text(lbl, at, node_label_px, Anchor::MiddleBaseline, Colour::BLACK);
+            canvas.text(lbl, at, node_label_px, Anchor::MiddleBaseline, Color::BLACK);
         }
 
         // edge labels: a label carrying both the id and the weight turns with a vertical
@@ -512,10 +512,10 @@ impl GraphDir {
             if *vertical {
                 // SVG's +angle is clockwise (y grows down), matplotlib's counter-clockwise, so -90 reads bottom-to-top.
                 canvas.group(Some(Transform::rotate(-90.0, at[0], at[1])), None, |c| {
-                    c.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Colour::new(0x00, 0x74, 0xc5));
+                    c.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Color::new(0x00, 0x74, 0xc5));
                 });
             } else {
-                canvas.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Colour::new(0x00, 0x74, 0xc5));
+                canvas.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Color::new(0x00, 0x74, 0xc5));
             }
         }
 
@@ -667,9 +667,9 @@ mod tests {
         );
         // the 4 × 2 model window is fitted into the 800 - 2·8 px margin box: 196 px/unit
         assert_eq!(layout.scale(), 196.0);
-        let centre = layout.map([coords[1][0], coords[1][1]]); // target of edge 0 → 1
+        let center = layout.map([coords[1][0], coords[1][1]]); // target of edge 0 → 1
         let r_page = radius * layout.scale();
-        assert_eq!(centre, [400.0, 302.0]);
+        assert_eq!(center, [400.0, 302.0]);
         assert_eq!(r_page, 49.0);
 
         // the arrowhead of edge 0 → 1 is the filled triangle whose tip is closest to node 1
@@ -677,7 +677,7 @@ mod tests {
         let mut closest = f64::MAX;
         for line in text.lines().filter(|line| line.starts_with("<polygon points=\"")) {
             let points = parse_polygon(line);
-            let distance = f64::hypot(points[0][0] - centre[0], points[0][1] - centre[1]);
+            let distance = f64::hypot(points[0][0] - center[0], points[0][1] - center[1]);
             if distance < closest {
                 closest = distance;
                 head = points;
@@ -686,15 +686,15 @@ mod tests {
         assert!(text.contains("fill=\"#474747\""), "the filled arrowhead is missing");
 
         // the tip of the head and the end of its shaft lie exactly on the target circle
-        let d_tip = f64::hypot(head[0][0] - centre[0], head[0][1] - centre[1]);
+        let d_tip = f64::hypot(head[0][0] - center[0], head[0][1] - center[1]);
         assert!(
             (d_tip - r_page).abs() < 2e-3,
-            "the tip must lie on the circle: {d_tip:.3} px from the centre, whose radius is {r_page} px"
+            "the tip must lie on the circle: {d_tip:.3} px from the center, whose radius is {r_page} px"
         );
         for line in text.lines().filter(|line| line.starts_with("<line ")) {
             let ends = parse_line(line);
-            let d0 = f64::hypot(ends[0][0] - centre[0], ends[0][1] - centre[1]);
-            let d1 = f64::hypot(ends[1][0] - centre[0], ends[1][1] - centre[1]);
+            let d0 = f64::hypot(ends[0][0] - center[0], ends[0][1] - center[1]);
+            let d1 = f64::hypot(ends[1][0] - center[0], ends[1][1] - center[1]);
             if d1 < d0 {
                 assert!(
                     (d1 - r_page).abs() < 2e-3,
@@ -706,16 +706,16 @@ mod tests {
         // the base of the head (the midpoint of its two back corners) lies outside the
         // circle: the shaft is offset w = 0.15 (29.4 px) sideways, so going back the
         // 7 px of the head from the tip puts the base
-        // sqrt((l·196 + 7)² + (w·196)²) = sqrt(46.2² + 29.4²) = 54.76 px from the centre
+        // sqrt((l·196 + 7)² + (w·196)²) = sqrt(46.2² + 29.4²) = 54.76 px from the center
         let base = [(head[1][0] + head[2][0]) / 2.0, (head[1][1] + head[2][1]) / 2.0];
-        let d_base = f64::hypot(base[0] - centre[0], base[1] - centre[1]);
+        let d_base = f64::hypot(base[0] - center[0], base[1] - center[1]);
         assert!(
             d_base > r_page,
             "the base of the head must lie outside the circle: {d_base:.3} px vs {r_page} px"
         );
         assert!(
             (d_base - 54.76).abs() < 0.02,
-            "the base is {d_base:.3} px from the centre; expected 54.76 px"
+            "the base is {d_base:.3} px from the center; expected 54.76 px"
         );
     }
 

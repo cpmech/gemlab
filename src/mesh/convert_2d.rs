@@ -165,7 +165,7 @@ impl Mesh {
             if target_edge_nnode > 2 {
                 let neighbors = source_features.get_neighbors_2d(cell_id);
                 for (e, neigh_cell_id, neigh_e) in neighbors {
-                    // only deal with the centre edge points, not the corner ones (start at 2)
+                    // only deal with the center edge points, not the corner ones (start at 2)
                     for i in 2..target_edge_nnode {
                         let n = target.edge_node_id(neigh_e, i); // outward normal
                         let p = dest.cells[neigh_cell_id].points[n];

@@ -68,7 +68,7 @@ use russell_lab::{Matrix, Vector};
 ///
 /// # Notes
 ///
-/// * The reference coordinates range from -1 to +1 with the geometry centred @ 0
+/// * The reference coordinates range from -1 to +1 with the geometry centered @ 0
 /// * The order of face nodes is such that the normals are outward
 /// * The order of face nodes corresponds to [super::Qua8] nodes
 /// * This shape is a higher-order version of [super::Hex8]

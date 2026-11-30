@@ -13,7 +13,7 @@ use russell_lab::{Matrix, Vector};
 ///
 /// # Notes
 ///
-/// * The reference coordinates range from -1 to +1 with the geometry centred @ 0
+/// * The reference coordinates range from -1 to +1 with the geometry centered @ 0
 /// * This shape is a higher-order version of [super::Lin3]
 pub struct Lin5 {}
 

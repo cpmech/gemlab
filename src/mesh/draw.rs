@@ -5,18 +5,18 @@ mod viewport;
 
 pub use camera3d::{Camera3D, Style3D};
 pub use canvas2d::Style2D;
-pub use figsvg::{Anchor, Canvas, Colour, Stroke, Transform};
+pub use figsvg::{Anchor, Canvas, Color, Stroke, Transform};
 pub use viewport::Layout;
 
 use super::canvas2d::{
-    draw_cell_ids, draw_cells, draw_frame, draw_normal_vector, draw_point_dots, draw_point_ids, parse_colour,
+    draw_cell_ids, draw_cells, draw_frame, draw_normal_vector, draw_point_dots, draw_point_ids, parse_color,
     EDGE_MARKER_PX,
 };
 use super::{Features, Mesh};
 use crate::shapes::Scratchpad;
 use crate::StrError;
 use figsvg::{
-    Anchor as FigAnchor, Canvas as FigCanvas, Colour as FigColour, Stroke as FigStroke, Transform as FigTransform,
+    Anchor as FigAnchor, Canvas as FigCanvas, Color as FigColor, Stroke as FigStroke, Transform as FigTransform,
 };
 use russell_lab::math::PI;
 use russell_lab::sort2;
@@ -497,7 +497,7 @@ impl<'a> Draw<'a> {
     ///             .zoom_2d(-0.05, 1.55, -0.05, 1.55, 0.6, 0.6, 0.3, 0.3)
     ///             .set_annotation(|canvas, layout| {
     ///                 let at = layout.map([0.3, 1.0]);
-    ///                 canvas.text("HELLO", at, 12.0, gemlab::mesh::Anchor::MiddleBaseline, gemlab::mesh::Colour::BLACK);
+    ///                 canvas.text("HELLO", at, 12.0, gemlab::mesh::Anchor::MiddleBaseline, gemlab::mesh::Color::BLACK);
     ///             })
     ///             .all(&mesh, "/tmp/gemlab/doc_draw_works_qua12.svg")?;
     ///     }
@@ -533,7 +533,7 @@ impl<'a> Draw<'a> {
     ///
     /// Default: `("#f9d835", 1.0, 2.0)`
     ///
-    /// The figsvg `Colour` has no alpha channel, so the 2D renderer strokes the
+    /// The figsvg `Color` has no alpha channel, so the 2D renderer strokes the
     /// indicator with the RGB channels only (at the default alpha of 1.0 nothing is
     /// lost, and other values are ignored).
     ///
@@ -637,10 +637,10 @@ impl<'a> Draw<'a> {
         };
 
         // indicator rectangle, mapped through the main layout
-        let (colour, _alpha, linewidth) = &self.zoom_indicator_config;
+        let (color, _alpha, linewidth) = &self.zoom_indicator_config;
         let stroke = FigStroke {
             width: *linewidth,
-            colour: parse_colour(colour),
+            color: parse_color(color),
             dash: None,
         };
         let top_left = layout.map([xmin, ymax]);
@@ -701,8 +701,8 @@ impl<'a> Draw<'a> {
     ///         // draw mesh with the two circle guides
     ///         let mut draw = Draw::new();
     ///         draw.set_annotation(|canvas, layout| {
-    ///             let stroke_in = Stroke::medium().with_colour(gemlab::mesh::Colour::new(0xff, 0x00, 0x00));
-    ///             let stroke_out = Stroke::medium().with_colour(gemlab::mesh::Colour::new(0x00, 0x00, 0xff));
+    ///             let stroke_in = Stroke::medium().with_color(gemlab::mesh::Color::new(0xff, 0x00, 0x00));
+    ///             let stroke_out = Stroke::medium().with_color(gemlab::mesh::Color::new(0x00, 0x00, 0xff));
     ///             canvas.circle(layout.map([0.0, 0.0]), 1.0 * layout.scale(), &stroke_in, None);
     ///             canvas.circle(layout.map([0.0, 0.0]), 2.0 * layout.scale(), &stroke_out, None);
     ///         })
@@ -861,7 +861,7 @@ fn draw_edge_markers_2d(
                 anchor,
                 EDGE_MARKER_PX,
                 FigAnchor::MiddleBaseline,
-                FigColour::BLACK,
+                FigColor::BLACK,
             );
         });
     }
@@ -904,7 +904,7 @@ fn draw_normal_vectors_2d(
 
 #[cfg(test)]
 mod tests {
-    use super::{Camera3D, Draw, FigAnchor, FigCanvas, FigColour, Style2D, Style3D};
+    use super::{Camera3D, Draw, FigAnchor, FigCanvas, FigColor, Style2D, Style3D};
     use crate::mesh::{Features, Mesh, Samples};
     use md5::{Digest, Md5};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -957,7 +957,7 @@ mod tests {
                     at,
                     9.0,
                     FigAnchor::MiddleBaseline,
-                    FigColour::new(0x17, 0xaf, 0x14),
+                    FigColor::new(0x17, 0xaf, 0x14),
                 );
             }
         }
@@ -965,7 +965,7 @@ mod tests {
 
     /// Draws a short caption at the projected world point
     fn draw_caption(canvas: &mut FigCanvas, camera: &Camera3D, point: [f64; 3], text: &str) {
-        canvas.text(text, camera.map(point), 12.0, FigAnchor::MiddleTop, FigColour::BLACK);
+        canvas.text(text, camera.map(point), 12.0, FigAnchor::MiddleTop, FigColor::BLACK);
     }
 
     #[test]
@@ -1233,7 +1233,7 @@ mod tests {
     }
 
     #[test]
-    fn draw_3d_honours_the_cutaway_and_the_book_style() {
+    fn draw_3d_honors_the_cutaway_and_the_book_style() {
         let mesh = Samples::two_hex8();
         let path = std::env::temp_dir().join(format!("gemlab_draw_3d_cutaway_{}.svg", std::process::id()));
         let mut draw = Draw::new();

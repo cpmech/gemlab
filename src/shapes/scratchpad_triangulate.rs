@@ -59,7 +59,7 @@ impl Scratchpad {
 #[cfg(test)]
 mod tests {
     use crate::geometry::{Point2d, Triangle2d};
-    use crate::mesh::{Camera3D, Canvas as FigCanvas, Colour, Layout, Stroke};
+    use crate::mesh::{Camera3D, Canvas as FigCanvas, Color, Layout, Stroke};
     use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::{GeoClass, GeoKind};
     use russell_lab::approx_eq;
@@ -133,7 +133,7 @@ mod tests {
                         let points: Vec<_> = t.iter().map(|&m| layout.map([xx[m], yy[m]])).collect();
                         canvas.polygon(&points, &Stroke::hairline(), None);
                     }
-                    pad.draw_shape(&mut canvas, &layout, Colour::BLACK, true).unwrap();
+                    pad.draw_shape(&mut canvas, &layout, Color::BLACK, true).unwrap();
                     let filename = format!("/tmp/gemlab/test_pad_triangulation_works_{}.svg", kind.to_string());
                     canvas.save(std::path::Path::new(&filename)).unwrap();
                 }
@@ -177,7 +177,7 @@ mod tests {
                     let mut canvas = FigCanvas::new(600.0, 600.0);
                     let stroke = Stroke {
                         width: 1.0,
-                        colour: Colour::new(0xfc, 0xb8, 0x27),
+                        color: Color::new(0xfc, 0xb8, 0x27),
                         dash: None,
                     };
                     for t in &triangles {
@@ -188,16 +188,16 @@ mod tests {
                             cx += p[0];
                             cy += p[1];
                         }
-                        canvas.polygon(&points, &stroke, Some(Colour::new(0xfe, 0xfd, 0xdc)));
+                        canvas.polygon(&points, &stroke, Some(Color::new(0xfe, 0xfd, 0xdc)));
                         canvas.text(
                             &format!("{}", t[0]),
                             [cx / 3.0, cy / 3.0],
                             8.0,
                             figsvg::Anchor::MiddleBaseline,
-                            Colour::BLACK,
+                            Color::BLACK,
                         );
                     }
-                    pad.draw_shape_3d(&mut canvas, &camera, Colour::BLACK, false).unwrap();
+                    pad.draw_shape_3d(&mut canvas, &camera, Color::BLACK, false).unwrap();
                     let filename = format!("/tmp/gemlab/test_pad_triangulation_works_2_{}.svg", kind.to_string());
                     canvas.save(std::path::Path::new(&filename)).unwrap();
                 }

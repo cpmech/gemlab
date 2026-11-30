@@ -4,7 +4,7 @@ use russell_lab::{Matrix, Vector};
 ///
 /// ![qua17](https://raw.githubusercontent.com/cpmech/gemlab/main/data/figures/test_draw_shape_qua17.svg)
 ///
-/// The reference coordinates range from -1 to +1 with the geometry centred @ 0
+/// The reference coordinates range from -1 to +1 with the geometry centered @ 0
 ///
 /// # Local IDs of nodes
 ///

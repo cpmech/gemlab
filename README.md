@@ -231,7 +231,7 @@ fn main() -> Result<(), StrError> {
 ```
 
 ```rust
-use gemlab::mesh::{Camera3D, Colour, Draw, Samples, Stroke, Style3D};
+use gemlab::mesh::{Camera3D, Color, Draw, Samples, Stroke, Style3D};
 use gemlab::StrError;
 
 fn main() -> Result<(), StrError> {
@@ -244,7 +244,7 @@ fn main() -> Result<(), StrError> {
         .set_cutaway(Some([0.0, 0.0, 1.0, 1.5]))
         .set_annotation_3d(|canvas, camera| {
             let at = camera.map([1.0, 1.0, 1.0]);
-            canvas.circle(at, 4.0, &Stroke::hairline(), Some(Colour::new(0xff, 0x00, 0x00)));
+            canvas.circle(at, 4.0, &Stroke::hairline(), Some(Color::new(0xff, 0x00, 0x00)));
         })
         .all(&mesh, &path)?;
     Ok(())
@@ -262,11 +262,11 @@ references and reports which ones are **identical**, **different**, or **missing
 
 It offers two comparison modes:
 
-1. **Text mode** (default) — normalises both SVGs before comparing: it removes the
+1. **Text mode** (default) — normalizes both SVGs before comparing: it removes the
    `<!DOCTYPE>`, XML comments, and the `<metadata>` block (which holds a timestamp
    and the name of the producer), and rounds floating-point numbers (`--decimals`).
    This catches real content differences while ignoring formatting noise.
-2. **Raster mode** (`--raster`) — rasterises both SVGs to PNG at the same pixel
+2. **Raster mode** (`--raster`) — rasterizes both SVGs to PNG at the same pixel
    width (using `rsvg-convert`, `inkscape`, or ImageMagick, whichever is
    installed) and compares pixels. It reports the mean absolute error, the
    percentage of differing pixels, and the maximum delta; this is tolerant to

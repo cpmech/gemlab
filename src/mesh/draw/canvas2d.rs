@@ -10,7 +10,7 @@
 use super::viewport::{format_tick, nice_step, Layout};
 use crate::mesh::{Features, Mesh};
 use crate::shapes::{GeoKind, Lin5};
-use figsvg::{Anchor, Canvas, Colour, Stroke, HAIRLINE_PX, MEDIUM_PX};
+use figsvg::{Anchor, Canvas, Color, Stroke, HAIRLINE_PX, MEDIUM_PX};
 use russell_lab::Vector;
 use std::collections::BTreeMap;
 
@@ -128,7 +128,7 @@ pub(crate) fn edge_stroke(style: Style2D, boundary: bool) -> Stroke {
         }
         Style2D::Diagnostic => Stroke {
             width: if boundary { MEDIUM_PX } else { HAIRLINE_PX },
-            colour: Colour::new(0x00, 0x55, 0xd4),
+            color: Color::new(0x00, 0x55, 0xd4),
             dash: None,
         },
     }
@@ -160,21 +160,21 @@ pub(crate) fn draw_frame(layout: &Layout, canvas: &mut Canvas) {
         let x = layout.map([value, ymin])[0];
         canvas.line([x, bottom], [x, bottom - 3.0], &frame);
         let label = format_tick(value, x_step);
-        canvas.text(&label, [x, bottom - 4.0], 8.0, Anchor::MiddleBottom, Colour::BLACK);
+        canvas.text(&label, [x, bottom - 4.0], 8.0, Anchor::MiddleBottom, Color::BLACK);
     }
     for value in y_ticks {
         let y = layout.map([xmin, value])[1];
         canvas.line([left, y], [left + 3.0, y], &frame);
         let label = format_tick(value, y_step);
-        canvas.text(&label, [left + 5.0, y], 8.0, Anchor::StartBaseline, Colour::BLACK);
+        canvas.text(&label, [left + 5.0, y], 8.0, Anchor::StartBaseline, Color::BLACK);
     }
 }
 
-/// Colour of the search lattice lines: the default diagnostic canvas edge color.
-pub(crate) const LATTICE_LINE_COLOUR: &str = "#427ce5";
+/// Color of the search lattice lines: the default diagnostic canvas edge color.
+pub(crate) const LATTICE_LINE_COLOR: &str = "#427ce5";
 
-/// Colour of the search lattice cell labels.
-pub(crate) const LATTICE_LABEL_COLOUR: &str = "#5d5d5d";
+/// Color of the search lattice cell labels.
+pub(crate) const LATTICE_LABEL_COLOR: &str = "#5d5d5d";
 
 /// Font size of the lattice cell labels, in page pixels.
 pub(crate) const LATTICE_LABEL_PX: f64 = 8.0;
@@ -182,7 +182,7 @@ pub(crate) const LATTICE_LABEL_PX: f64 = 8.0;
 /// Draws a search lattice and, when asked, the ids of its cells.
 ///
 /// The geometry follows the diagnostic lattice: one line on each division and a
-/// cell id at the centre of each cell, numbered along x first. Only the cell ids are
+/// cell id at the center of each cell, numbered along x first. Only the cell ids are
 /// drawn, because the lattice is always drawn with `with_point_ids = false`.
 pub(crate) fn draw_lattice(
     canvas: &mut Canvas,
@@ -199,7 +199,7 @@ pub(crate) fn draw_lattice(
     let delta_y = (xmax[1] - xmin[1]) / (ndiv[1] as f64);
     let stroke = Stroke {
         width: HAIRLINE_PX,
-        colour: parse_colour(LATTICE_LINE_COLOUR),
+        color: parse_color(LATTICE_LINE_COLOR),
         dash: None,
     };
     for i in 0..=ndiv[0] {
@@ -211,7 +211,7 @@ pub(crate) fn draw_lattice(
         canvas.line(layout.map([xmin[0], y]), layout.map([xmax[0], y]), &stroke);
     }
     if with_ids {
-        let colour = parse_colour(LATTICE_LABEL_COLOUR);
+        let color = parse_color(LATTICE_LABEL_COLOR);
         let mut id_cell = 0;
         for j in 0..ndiv[1] {
             let y = xmin[1] + delta_y * ((j as f64) + 0.5);
@@ -223,7 +223,7 @@ pub(crate) fn draw_lattice(
                     layout.map([x, y]),
                     LATTICE_LABEL_PX,
                     Anchor::MiddleBaseline,
-                    colour,
+                    color,
                 );
                 id_cell += 1;
             }
@@ -240,7 +240,7 @@ pub(crate) fn draw_cell_outline(
     cell_id: usize,
     layout: &Layout,
     stroke: &Stroke,
-    fill: Option<Colour>,
+    fill: Option<Color>,
     canvas: &mut Canvas,
 ) {
     let Some(cell) = mesh.cells.get(cell_id) else {
@@ -255,7 +255,7 @@ pub(crate) fn draw_cell_outline(
     if cell.kind.ndim() != 2 {
         return;
     }
-    if let Some(fill_colour) = fill {
+    if let Some(fill_color) = fill {
         let mut corners = Vec::with_capacity(cell.kind.nedge());
         for e in 0..cell.kind.nedge() {
             let id = cell.points[cell.kind.edge_node_id(e, 0)];
@@ -263,10 +263,10 @@ pub(crate) fn draw_cell_outline(
         }
         let fill_stroke = Stroke {
             width: 0.0,
-            colour: fill_colour,
+            color: fill_color,
             dash: None,
         };
-        canvas.polygon(&corners, &fill_stroke, Some(fill_colour));
+        canvas.polygon(&corners, &fill_stroke, Some(fill_color));
     }
     let Some(edge_kind) = cell.kind.edge_kind() else {
         return;
@@ -282,38 +282,38 @@ pub(crate) fn draw_cell_outline(
 }
 
 /// Returns the radius, stroke, and fill of a point dot.
-pub(crate) fn point_dot(style: Style2D) -> (f64, Stroke, Colour) {
+pub(crate) fn point_dot(style: Style2D) -> (f64, Stroke, Color) {
     match style {
-        Style2D::Book => (1.6, Stroke::hairline(), Colour::WHITE),
+        Style2D::Book => (1.6, Stroke::hairline(), Color::WHITE),
         Style2D::Diagnostic => (
             2.4,
-            Stroke::hairline().with_colour(Colour::WHITE).with_width(1.0),
-            Colour::BLACK,
+            Stroke::hairline().with_color(Color::WHITE).with_width(1.0),
+            Color::BLACK,
         ),
     }
 }
 
 /// Returns the font size and color of a point id.
-pub(crate) fn point_label(style: Style2D) -> (f64, Colour) {
+pub(crate) fn point_label(style: Style2D) -> (f64, Color) {
     match style {
-        Style2D::Book => (6.5, Colour::BLACK),
-        Style2D::Diagnostic => (7.0, Colour::new(0xcd, 0x00, 0x00)),
+        Style2D::Book => (6.5, Color::BLACK),
+        Style2D::Diagnostic => (7.0, Color::new(0xcd, 0x00, 0x00)),
     }
 }
 
 /// Returns the font size and color of a cell id.
-pub(crate) fn cell_label(style: Style2D) -> (f64, Colour) {
+pub(crate) fn cell_label(style: Style2D) -> (f64, Color) {
     match style {
-        Style2D::Book => (7.0, Colour::BLACK),
-        Style2D::Diagnostic => (8.0, Colour::new(0x22, 0x97, 0x1f)),
+        Style2D::Book => (7.0, Color::BLACK),
+        Style2D::Diagnostic => (8.0, Color::new(0x22, 0x97, 0x1f)),
     }
 }
 
 /// Returns the fill color of a 2D cell, when the style fills cells.
-pub(crate) fn cell_fill(style: Style2D) -> Option<Colour> {
+pub(crate) fn cell_fill(style: Style2D) -> Option<Color> {
     match style {
         Style2D::Book => None,
-        Style2D::Diagnostic => Some(Colour::new(0xe3, 0xf3, 0xff)),
+        Style2D::Diagnostic => Some(Color::new(0xe3, 0xf3, 0xff)),
     }
 }
 
@@ -323,7 +323,7 @@ pub(crate) fn lin_cell_stroke(style: Style2D) -> Stroke {
         Style2D::Book => Stroke::medium(),
         Style2D::Diagnostic => Stroke {
             width: MEDIUM_PX,
-            colour: Colour::new(0xcd, 0x00, 0x00),
+            color: Color::new(0xcd, 0x00, 0x00),
             dash: None,
         },
     }
@@ -340,7 +340,7 @@ pub(crate) fn draw_cells(mesh: &Mesh, layout: &Layout, style: Style2D, canvas: &
     if let Some(fill) = cell_fill(style) {
         let stroke = Stroke {
             width: 0.0,
-            colour: fill,
+            color: fill,
             dash: None,
         };
         for cell in &mesh.cells {
@@ -381,7 +381,7 @@ pub(crate) fn draw_cells(mesh: &Mesh, layout: &Layout, style: Style2D, canvas: &
 
 /// Draws the cell ids at the cell centers.
 pub(crate) fn draw_cell_ids(mesh: &Mesh, layout: &Layout, style: Style2D, show_marker: bool, canvas: &mut Canvas) {
-    let (size, colour) = cell_label(style);
+    let (size, color) = cell_label(style);
     for cell in &mesh.cells {
         let mut x = [0.0; 2];
         if cell.kind == GeoKind::Qua9 || cell.kind == GeoKind::Qua17 {
@@ -407,7 +407,7 @@ pub(crate) fn draw_cell_ids(mesh: &Mesh, layout: &Layout, style: Style2D, show_m
         } else {
             format!("{}", cell.id)
         };
-        canvas.text(&msg, layout.map(x), size, Anchor::MiddleBaseline, colour);
+        canvas.text(&msg, layout.map(x), size, Anchor::MiddleBaseline, color);
     }
 }
 
@@ -426,7 +426,7 @@ pub(crate) fn draw_point_dots(mesh: &Mesh, layout: &Layout, style: Style2D, canv
 
 /// Draws the point ids.
 pub(crate) fn draw_point_ids(mesh: &Mesh, layout: &Layout, style: Style2D, show_marker: bool, canvas: &mut Canvas) {
-    let (size, colour) = point_label(style);
+    let (size, color) = point_label(style);
     for point in &mesh.points {
         let msg = if point.marker != 0 && show_marker {
             format!("{}({})", point.id, point.marker)
@@ -438,7 +438,7 @@ pub(crate) fn draw_point_ids(mesh: &Mesh, layout: &Layout, style: Style2D, show_
             layout.map([point.coords[0], point.coords[1]]),
             size,
             Anchor::MiddleBaseline,
-            colour,
+            color,
         );
     }
 }
@@ -456,24 +456,24 @@ pub(crate) fn draw_normal_vector(canvas: &mut Canvas, base: [f64; 2], tip: [f64;
     let (ux, uy) = (dx / length, dy / length);
     let head = NORMAL_ARROW_PX.min(0.8 * length);
     let half = head / 3.0;
-    let centre = [tip[0] - head * ux, tip[1] - head * uy];
-    let left = [centre[0] - half * uy, centre[1] + half * ux];
-    let right = [centre[0] + half * uy, centre[1] - half * ux];
-    canvas.polygon(&[tip, left, right], &Stroke::hairline(), Some(Colour::BLACK));
+    let center = [tip[0] - head * ux, tip[1] - head * uy];
+    let left = [center[0] - half * uy, center[1] + half * ux];
+    let right = [center[0] + half * uy, center[1] - half * ux];
+    canvas.polygon(&[tip, left, right], &Stroke::hairline(), Some(Color::BLACK));
 }
 
-/// Parses a `#rrggbb` colour, falling back to black for any other spelling.
+/// Parses a `#rrggbb` color, falling back to black for any other spelling.
 ///
-/// figsvg colours are opaque RGB triples, so named colours and alpha channels have
+/// figsvg colors are opaque RGB triples, so named colors and alpha channels have
 /// no representation on the 2D canvas.
-pub(crate) fn parse_colour(text: &str) -> Colour {
+pub(crate) fn parse_color(text: &str) -> Color {
     let text = text.trim();
     let hex = text.strip_prefix('#').unwrap_or(text);
     if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Colour::BLACK;
+        return Color::BLACK;
     }
     let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
-    Colour::new(channel(0), channel(2), channel(4))
+    Color::new(channel(0), channel(2), channel(4))
 }
 
 /// Appends the SVG path for a linear or curved edge.
@@ -734,35 +734,32 @@ mod tests {
     fn style_presets_select_widths_and_colors() {
         let book_boundary = edge_stroke(Style2D::Book, true);
         assert_eq!(book_boundary.width, MEDIUM_PX);
-        assert_eq!(book_boundary.colour, Colour::BLACK);
+        assert_eq!(book_boundary.color, Color::BLACK);
         let book_interior = edge_stroke(Style2D::Book, false);
         assert_eq!(book_interior.width, HAIRLINE_PX);
         let diagnostic = edge_stroke(Style2D::Diagnostic, true);
-        assert_eq!(diagnostic.colour, Colour::new(0x00, 0x55, 0xd4));
+        assert_eq!(diagnostic.color, Color::new(0x00, 0x55, 0xd4));
     }
 
     #[test]
     fn point_and_label_presets_cover_both_styles() {
         let (book_radius, book_stroke, book_fill) = point_dot(Style2D::Book);
         assert_eq!(book_radius, 1.6);
-        assert_eq!(book_stroke.colour, Colour::BLACK);
-        assert_eq!(book_fill, Colour::WHITE);
+        assert_eq!(book_stroke.color, Color::BLACK);
+        assert_eq!(book_fill, Color::WHITE);
         let (diagnostic_radius, diagnostic_stroke, diagnostic_fill) = point_dot(Style2D::Diagnostic);
         assert_eq!(diagnostic_radius, 2.4);
-        assert_eq!(diagnostic_stroke.colour, Colour::WHITE);
-        assert_eq!(diagnostic_fill, Colour::BLACK);
+        assert_eq!(diagnostic_stroke.color, Color::WHITE);
+        assert_eq!(diagnostic_fill, Color::BLACK);
 
-        assert_eq!(point_label(Style2D::Book), (6.5, Colour::BLACK));
-        assert_eq!(cell_label(Style2D::Book), (7.0, Colour::BLACK));
+        assert_eq!(point_label(Style2D::Book), (6.5, Color::BLACK));
+        assert_eq!(cell_label(Style2D::Book), (7.0, Color::BLACK));
         assert_eq!(point_label(Style2D::Diagnostic).0, 7.0);
         assert_eq!(cell_label(Style2D::Diagnostic).0, 8.0);
         assert_eq!(cell_fill(Style2D::Book), None);
         assert!(cell_fill(Style2D::Diagnostic).is_some());
-        assert_eq!(lin_cell_stroke(Style2D::Book).colour, Colour::BLACK);
-        assert_eq!(
-            lin_cell_stroke(Style2D::Diagnostic).colour,
-            Colour::new(0xcd, 0x00, 0x00)
-        );
+        assert_eq!(lin_cell_stroke(Style2D::Book).color, Color::BLACK);
+        assert_eq!(lin_cell_stroke(Style2D::Diagnostic).color, Color::new(0xcd, 0x00, 0x00));
     }
 
     #[test]
@@ -781,12 +778,12 @@ mod tests {
     }
 
     #[test]
-    fn colour_strings_are_parsed_or_fall_back_to_black() {
-        assert_eq!(parse_colour("#f9d835"), Colour::new(0xf9, 0xd8, 0x35));
-        assert_eq!(parse_colour(" #FF0000 "), Colour::new(0xff, 0x00, 0x00));
-        assert_eq!(parse_colour("gold"), Colour::BLACK);
-        assert_eq!(parse_colour("#12345"), Colour::BLACK);
-        assert_eq!(parse_colour("#zzzzzz"), Colour::BLACK);
+    fn color_strings_are_parsed_or_fall_back_to_black() {
+        assert_eq!(parse_color("#f9d835"), Color::new(0xf9, 0xd8, 0x35));
+        assert_eq!(parse_color(" #FF0000 "), Color::new(0xff, 0x00, 0x00));
+        assert_eq!(parse_color("gold"), Color::BLACK);
+        assert_eq!(parse_color("#12345"), Color::BLACK);
+        assert_eq!(parse_color("#zzzzzz"), Color::BLACK);
     }
 
     #[test]

@@ -159,7 +159,7 @@ mod tests {
         if false {
             let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
             let mut canvas = Canvas::new(800.0, 600.0);
-            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true).unwrap();
+            pad.draw_shape(&mut canvas, &layout, Color::new(0x42, 0x7c, 0xe5), true).unwrap();
             canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_lin2.svg")).unwrap();
         }
 
@@ -167,7 +167,7 @@ mod tests {
         if false {
             let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
             let mut canvas = Canvas::new(800.0, 600.0);
-            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true).unwrap();
+            pad.draw_shape(&mut canvas, &layout, Color::new(0x42, 0x7c, 0xe5), true).unwrap();
             canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_tri3.svg")).unwrap();
         }
 
@@ -175,7 +175,7 @@ mod tests {
         if false {
             let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
             let mut canvas = Canvas::new(800.0, 600.0);
-            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true).unwrap();
+            pad.draw_shape(&mut canvas, &layout, Color::new(0x42, 0x7c, 0xe5), true).unwrap();
             canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_qua4.svg")).unwrap();
         }
 
@@ -183,7 +183,7 @@ mod tests {
         if false {
             let layout = Layout::new((800.0, 600.0), pad.bounds_with_margin(), false);
             let mut canvas = Canvas::new(800.0, 600.0);
-            pad.draw_shape(&mut canvas, &layout, Colour::new(0x42, 0x7c, 0xe5), true).unwrap();
+            pad.draw_shape(&mut canvas, &layout, Color::new(0x42, 0x7c, 0xe5), true).unwrap();
             canvas.save(std::path::Path::new("/tmp/gemlab/test_gen_pad_functions_qua8.svg")).unwrap();
         }
 

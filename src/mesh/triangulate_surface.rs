@@ -110,7 +110,7 @@ impl Triangulation {
 mod tests {
     use super::Triangulation;
     use crate::mesh::Samples;
-    use crate::mesh::{Camera3D, Canvas, Colour, Layout, Stroke};
+    use crate::mesh::{Camera3D, Canvas, Color, Layout, Stroke};
 
     fn bounds_2d(xx: &[f64], yy: &[f64]) -> (f64, f64, f64, f64) {
         let mut xmin = f64::MAX;
@@ -133,10 +133,10 @@ mod tests {
         let layout = Layout::new((600.0, 600.0), bounds_2d(xx, yy), false);
         let stroke = Stroke {
             width: 1.0,
-            colour: Colour::new(0xfc, 0xb8, 0x27),
+            color: Color::new(0xfc, 0xb8, 0x27),
             dash: None,
         };
-        let fill = Colour::new(0xfe, 0xfd, 0xdc);
+        let fill = Color::new(0xfe, 0xfd, 0xdc);
         for tri in triangles {
             let points: Vec<[f64; 2]> = tri.iter().map(|&m| layout.map([xx[m], yy[m]])).collect();
             canvas.polygon(&points, &stroke, Some(fill));
@@ -151,10 +151,10 @@ mod tests {
         let mut canvas = Canvas::new(600.0, 600.0);
         let stroke = Stroke {
             width: 1.0,
-            colour: Colour::new(0xfc, 0xb8, 0x27),
+            color: Color::new(0xfc, 0xb8, 0x27),
             dash: None,
         };
-        let fill = Colour::new(0xfe, 0xfd, 0xdc);
+        let fill = Color::new(0xfe, 0xfd, 0xdc);
         for tri in triangles {
             let points: Vec<[f64; 2]> = tri.iter().map(|&m| camera.map([xx[m], yy[m], zz[m]])).collect();
             canvas.polygon(&points, &stroke, Some(fill));
