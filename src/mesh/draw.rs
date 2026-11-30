@@ -1,3 +1,7 @@
+mod viewport;
+
+pub use viewport::Layout;
+
 use super::{Features, Mesh};
 use crate::mesh::Triangulation;
 use crate::shapes::{GeoClass, GeoKind, Scratchpad};
