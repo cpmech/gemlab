@@ -71,6 +71,46 @@ fn draw_3d_api_is_public() {
     assert!(svg.contains("<polygon"), "the shaded faces are missing");
 }
 
+/// Verifies that a `Block` hands its points out so that an external caller can fit the
+/// camera that `draw_3d` requires.
+#[test]
+fn block_node_points_3d_fits_the_camera_from_outside_the_crate() {
+    let block = Block::new_cube(1.0);
+
+    // the block keeps an Hex20 pad internally: the 8 corners plus 12 mid-side nodes
+    let points = block.node_points_3d();
+    assert_eq!(points.len(), 20, "the block node count is wrong");
+    assert_eq!(points[0], [0.0, 0.0, 0.0]);
+    assert_eq!(points[6], [1.0, 1.0, 1.0]);
+    assert_eq!(points[8], [0.5, 0.0, 0.0], "the mid-side node is missing");
+
+    // 2D blocks have no 3D points
+    assert!(Block::new_square(1.0).node_points_3d().is_empty());
+
+    let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
+    camera.fit_to_canvas(&points, 800.0, 600.0, 36.0, false, 0.1);
+
+    let path = std::env::temp_dir().join(format!("gemlab_block_draw_3d_{}.svg", std::process::id()));
+    let mut canvas = Canvas::new(800.0, 600.0);
+    block.draw_3d(&mut canvas, &camera, true).unwrap();
+    canvas.save(&path).unwrap();
+    let svg = std::fs::read_to_string(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+
+    // the fitted camera keeps the block on the page
+    for point in &points {
+        let at = camera.map(*point);
+        assert!(at[0] >= 0.0 && at[0] <= 800.0 && at[1] >= 0.0 && at[1] <= 600.0);
+    }
+
+    assert!(svg.starts_with("<svg"), "the output is not an SVG document");
+    // the 12 pad edges, each sampled into a polyline
+    assert_eq!(svg.matches("<polyline").count(), 12, "the pad edges are missing");
+    assert!(svg.contains("stroke=\"#046002\""), "the pad edge colour is missing");
+    assert!(svg.contains(">0</text>"), "the first node id is missing");
+    assert!(svg.contains(">19</text>"), "the last node id is missing");
+}
+
 /// Builds a camera with the 3D types reached through the prelude.
 mod prelude_only {
     use gemlab::prelude::*;

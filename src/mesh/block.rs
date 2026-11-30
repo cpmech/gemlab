@@ -392,7 +392,8 @@ impl Block {
     /// Draws this block on a 3D canvas
     ///
     /// The cylinder constraints are stroked first, and the block's natural edges are drawn
-    /// over them. The camera owns the drawing range and must be fitted to the block.
+    /// over them. The camera owns the drawing range and must be fitted to the block
+    /// beforehand, using the points returned by [Block::node_points_3d].
     ///
     /// # Note
     ///
@@ -428,6 +429,23 @@ impl Block {
         self.pad
             .draw_shape_3d(canvas, camera, parse_colour("#046002"), with_ids)?;
         Ok(())
+    }
+
+    /// Returns the coordinates of every block node as 3D points, in node order
+    ///
+    /// This is the data a caller uses to fit a [Camera3D] before calling
+    /// [Block::draw_3d], for example with [Camera3D::fit_to_canvas].
+    ///
+    /// # Note
+    ///
+    /// 2D blocks return an empty vector
+    pub fn node_points_3d(&self) -> Vec<[f64; 3]> {
+        if self.ndim != 3 {
+            return Vec::new();
+        }
+        (0..self.pad.geo_nnode())
+            .map(|m| [self.pad.xxt.get(0, m), self.pad.xxt.get(1, m), self.pad.xxt.get(2, m)])
+            .collect()
     }
 
     /// Returns the minimum and maximum coordinates of the block nodes
