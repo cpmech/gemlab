@@ -1,0 +1,109 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [5.5.0] - 2026-12-01
+
+### Changed
+
+- **Breaking:** the 2D renderer behind `Draw::all` was rewritten on `figsvg`.
+  A 2D mesh is now painted onto an SVG canvas instead of a `plotpy`
+  (Matplotlib) figure, so drawing needs no Python process and produces the same
+  bytes on every run. `Style2D::{Book, Diagnostic}` selects the look — `Book`
+  keeps black ink on white cells, `Diagnostic` paints the cells and adds a
+  labeled frame — and `set_style_2d` picks it.
+- **Breaking:** the 3D renderer of `Draw::all` was rewritten on the same
+  `figsvg` canvas. A new orthographic `Camera3D` replaces the `plotpy` camera,
+  and `Style3D::{Book, Shaded}` selects white faces or a Lambertian palette;
+  `set_style_3d` and `set_camera` configure them. The renderer extracts and
+  deduplicates the boundary faces, tests feature edges at 30 degrees, sorts the
+  faces far-to-near (painter's algorithm), and draws curved edges from their
+  isoparametric control nodes.
+- **Breaking:** `Draw::extra` and `Draw::zoom_extra`, which took `plotpy`
+  callbacks, were replaced by `set_annotation(|canvas, layout| ...)` for 2D and
+  `set_annotation_3d(|canvas, camera| ...)` for 3D. Both are plain `figsvg`
+  callbacks called after the mesh and before the file is saved, so a downstream
+  crate can add to a figure without depending on the renderer directly.
+- **Breaking:** `Block::draw`, `GridCells::draw`, `GridSearch::draw`, and
+  `Scratchpad::draw_shape` now take a `&mut Canvas` and a `&Layout` instead of a
+  `&mut Plot`, so they draw onto the caller's canvas instead of into a plot that
+  only they owned. `Block::draw` drops its `set_range` flag because the layout
+  owns the range; `GridCells::draw` returns `()` and draws nothing for a 3D
+  grid; `GridSearch::draw` returns a `Result`. `Scratchpad::draw_shape_simple`
+  keeps its one-path signature and fits a `Layout` or an isometric `Camera3D`
+  itself.
+- `GraphDir::draw` keeps its signature and now writes an SVG document on the
+  same canvas, so the graph figures need no Python/Matplotlib either.
+- The 2D edge set is deduplicated and keeps each edge's own node order while
+  using a sorted key only for the lookup. An interior node of a `Lin3`, `Lin4`,
+  or `Lin5` edge therefore no longer moves to the front of the curve, which used
+  to bend a quadratic or cubic the wrong way.
+- The 2D edge markers and boundary normal vectors now reach the SVG that `all`
+  writes: a leader and a rotated marker per marked edge, and a hairline shaft
+  with a fixed-size arrowhead per boundary edge.
+- `show_boundary_edges_3d` now defaults to `false`, since the filled faces and
+  the cell outlines already draw the shell, and it now strokes only the open
+  edges: an edge shared by two cells is interior to the union even when both of
+  its faces are on the exterior skin.
+- `zoom_2d` now reaches the 2D output: the zoom window is drawn as a colored
+  indicator and the same layers (cells, ids, dots) are repeated in a clipped
+  inset. `zoom_indicator` keeps its `(color, alpha, linewidth)` signature, but
+  `figsvg` has no alpha channel, so only the RGB channels and the width are used.
+- `drawmsh` always writes the file, selects `Style2D::Diagnostic` for a 2D mesh
+  so the frame and the cell colors are kept, and renders a 3D mesh through the
+  new camera.
+- The `SAVE_FIGURE` developer figures — triangle ids, Gauss points in 2D and 3D,
+  generator markers, triangulated surfaces, scratchpad mappings, and
+  extrapolation surfaces — moved from `plotpy` to the `figsvg` canvas.
+- `plotpy` is no longer a direct dependency of `gemlab`; `figsvg` 0.1 replaces
+  it as the drawing backend. `plotpy` remains a transitive dependency through
+  `tritet` 3.4, so this is not a `plotpy`-free dependency tree, but nothing in
+  `gemlab`'s drawing path uses it.
+
+### Removed
+
+- `Draw::extra` and `Draw::zoom_extra` (use `set_annotation`, `set_annotation_3d`,
+  and `zoom_2d`).
+- All thirteen `get_canvas_*` accessors (`edges`, `points`, `point_ids`,
+  `cell_ids`, `cells`, `lin_cells`, `edge_markers`, `edge_markers_lines`,
+  `face_markers`, `face_markers_lines`, `normals_2d`, `normals_3d`,
+  `boundary_faces`), which exposed the internal `plotpy` layers. Layer content
+  is now configured with the `show_*` options and extended with
+  `set_annotation`/`set_annotation_3d`.
+- `Draw::set_view_flag` and the interactive `view` option: `Draw::all` always
+  saves the file.
+- The `plotpy`-only layer methods `cells`, `cell_ids`, `point_ids`,
+  `point_dots`, `edge_markers`, `face_markers`, `normal_vectors`,
+  `boundary_faces`, and `boundary_edges_3d`; the `show_*` options replace them.
+- The `plotpy` dependency from `Cargo.toml` and the Matplotlib instructions from
+  the README and the installation notes.
+- `drawmsh --view`.
+
+### Added
+
+- `Draw::set_style_2d`, `Draw::set_style_3d`, `Draw::set_cutaway`,
+  `Draw::set_annotation`, and `Draw::set_annotation_3d`.
+- The public `Layout`, which maps model coordinates to page pixels (`map`,
+  `scale`, `bounds`, `canvas_size`, `ticks`, and the constructors `new`,
+  `from_mesh`, `in_rect`), and the public `Camera3D` (`new`, `fit_to_canvas`,
+  `map`, `project`, `depth`, `centroid_depth`, and the
+  `ISO_YAW_DEG`/`ISO_PITCH_DEG` constants).
+- Public `Style2D`, `Style3D`, `Layout`, and `Camera3D` in `gemlab::mesh` and in
+  the prelude, plus the `figsvg` re-exports `Anchor`, `Canvas`, `Colour`,
+  `Stroke`, and `Transform`.
+- `Draw::set_cutaway(Option<[f64; 4]>)`, a half-space `n · x <= d`. The removed
+  half-space is clipped with Sutherland–Hodgman and capped, and its point dots,
+  point ids, cell ids, and markers are hidden, so a section reads as a section
+  rather than as a mesh with dangling labels.
+- 3D drawing for the figure helpers: `Block::draw_3d`, `GridCells::draw_3d`,
+  `GridSearch::draw_3d`, and `Scratchpad::draw_shape_3d`, all taking a fitted
+  `&Camera3D`.
+- `Block::node_points_3d`, which returns the block's node coordinates so an
+  external caller can fit a `Camera3D` with `Camera3D::fit_to_canvas` before
+  calling `Block::draw_3d`. A 2D block returns an empty vector.
+- Tests for the new surface: an external-crate test of the 2D and 3D public API,
+  a golden render of `Samples::two_qua4`, `drawmsh` CLI tests on a 2D and a 3D
+  mesh, and coverage of the cutaway, the clipped sections, and the error paths.
