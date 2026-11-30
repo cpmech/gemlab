@@ -1,6 +1,5 @@
 //! Styles and SVG path construction for the 2D renderer.
 
-use super::viewport::Layout;
 use crate::mesh::{Features, Mesh};
 use crate::shapes::{GeoKind, Lin5};
 use figsvg::{Canvas, Colour, Stroke, HAIRLINE_PX, MEDIUM_PX};
@@ -99,6 +98,54 @@ pub(crate) fn edge_stroke(style: Style2D, boundary: bool) -> Stroke {
 pub(crate) fn draw_edge(points: &[[f64; 2]], kind: GeoKind, boundary: bool, style: Style2D, canvas: &mut Canvas) {
     let stroke = edge_stroke(style, boundary);
     edge_path(points, kind, canvas, &stroke);
+}
+
+/// Returns the radius, stroke, and fill of a point dot.
+pub(crate) fn point_dot(style: Style2D) -> (f64, Stroke, Colour) {
+    match style {
+        Style2D::Book => (1.6, Stroke::hairline(), Colour::WHITE),
+        Style2D::Diagnostic => (
+            2.4,
+            Stroke::hairline().with_colour(Colour::WHITE).with_width(1.0),
+            Colour::BLACK,
+        ),
+    }
+}
+
+/// Returns the font size and color of a point id.
+pub(crate) fn point_label(style: Style2D) -> (f64, Colour) {
+    match style {
+        Style2D::Book => (6.5, Colour::BLACK),
+        Style2D::Diagnostic => (7.0, Colour::new(0xcd, 0x00, 0x00)),
+    }
+}
+
+/// Returns the font size and color of a cell id.
+pub(crate) fn cell_label(style: Style2D) -> (f64, Colour) {
+    match style {
+        Style2D::Book => (7.0, Colour::BLACK),
+        Style2D::Diagnostic => (8.0, Colour::new(0x22, 0x97, 0x1f)),
+    }
+}
+
+/// Returns the fill color of a 2D cell, when the style fills cells.
+pub(crate) fn cell_fill(style: Style2D) -> Option<Colour> {
+    match style {
+        Style2D::Book => None,
+        Style2D::Diagnostic => Some(Colour::new(0xe3, 0xf3, 0xff)),
+    }
+}
+
+/// Returns the stroke of a lin cell.
+pub(crate) fn lin_cell_stroke(style: Style2D) -> Stroke {
+    match style {
+        Style2D::Book => Stroke::medium(),
+        Style2D::Diagnostic => Stroke {
+            width: MEDIUM_PX,
+            colour: Colour::new(0xcd, 0x00, 0x00),
+            dash: None,
+        },
+    }
 }
 
 /// Appends the SVG path for a linear or curved edge.
@@ -237,6 +284,7 @@ fn number(value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::viewport::Layout;
     use super::*;
     use crate::mesh::Samples;
     use figsvg::Canvas;
@@ -326,6 +374,30 @@ mod tests {
         assert_eq!(book_interior.width, HAIRLINE_PX);
         let diagnostic = edge_stroke(Style2D::Diagnostic, true);
         assert_eq!(diagnostic.colour, Colour::new(0x00, 0x55, 0xd4));
+    }
+
+    #[test]
+    fn point_and_label_presets_cover_both_styles() {
+        let (book_radius, book_stroke, book_fill) = point_dot(Style2D::Book);
+        assert_eq!(book_radius, 1.6);
+        assert_eq!(book_stroke.colour, Colour::BLACK);
+        assert_eq!(book_fill, Colour::WHITE);
+        let (diagnostic_radius, diagnostic_stroke, diagnostic_fill) = point_dot(Style2D::Diagnostic);
+        assert_eq!(diagnostic_radius, 2.4);
+        assert_eq!(diagnostic_stroke.colour, Colour::WHITE);
+        assert_eq!(diagnostic_fill, Colour::BLACK);
+
+        assert_eq!(point_label(Style2D::Book), (6.5, Colour::BLACK));
+        assert_eq!(cell_label(Style2D::Book), (7.0, Colour::BLACK));
+        assert_eq!(point_label(Style2D::Diagnostic).0, 7.0);
+        assert_eq!(cell_label(Style2D::Diagnostic).0, 8.0);
+        assert_eq!(cell_fill(Style2D::Book), None);
+        assert!(cell_fill(Style2D::Diagnostic).is_some());
+        assert_eq!(lin_cell_stroke(Style2D::Book).colour, Colour::BLACK);
+        assert_eq!(
+            lin_cell_stroke(Style2D::Diagnostic).colour,
+            Colour::new(0xcd, 0x00, 0x00)
+        );
     }
 
     #[test]

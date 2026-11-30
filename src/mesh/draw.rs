@@ -4,10 +4,14 @@ mod viewport;
 pub use canvas2d::Style2D;
 pub use viewport::Layout;
 
+use super::canvas2d::{
+    cell_fill, cell_label, deduplicated_edges, draw_edge, edge_path, lin_cell_stroke, point_dot, point_label,
+};
 use super::{Features, Mesh};
 use crate::mesh::Triangulation;
 use crate::shapes::{GeoClass, GeoKind, Scratchpad};
 use crate::StrError;
+use figsvg::{Anchor as FigAnchor, Canvas as FigCanvas, Stroke as FigStroke};
 use plotpy::{Canvas, Curve, InsetAxes, Plot, Text};
 use russell_lab::math::PI;
 use russell_lab::{sort2, sort4, Vector};
@@ -150,11 +154,28 @@ pub struct Draw<'a> {
 
     /// Holds a (callback) function to perform some extra drawing on the plot area
     ///
+    /// This callback belongs to the plotpy 3D path.
+    ///
     /// The function is `|plot, before| {}` where:
     ///
     /// * `plot` -- the `plot` reference that can be used perform some extra drawings.
     /// * `before` -- **true** indicates that the callback function is being called before all other drawing functions.
     extra: Option<Box<dyn Fn(&mut Plot, bool) + 'a>>,
+
+    /// Style of the figsvg 2D renderer
+    style_2d: Style2D,
+
+    /// Figsvg canvas used by the 2D renderer, created on demand
+    canvas_2d: Option<FigCanvas>,
+
+    /// Layout used by the figsvg 2D renderer
+    layout_2d: Option<Layout>,
+
+    /// Holds a (callback) function to perform extra drawing on the figsvg 2D canvas
+    ///
+    /// The function is `|canvas, layout| {}` and is called after the mesh and
+    /// before the file is saved.
+    annotation: Option<Box<dyn Fn(&mut FigCanvas, &Layout) + 'a>>,
 
     /// Enables zooming a region of the plot (2D meshes only)
     ///
@@ -320,6 +341,10 @@ impl<'a> Draw<'a> {
             range_3d: None,
             size: None,
             extra: None,
+            style_2d: Style2D::Book,
+            canvas_2d: None,
+            layout_2d: None,
+            annotation: None,
             zoom_2d: None,
             zoom_indicator_config: ("#f9d835".to_string(), 1.0, 2.0),
             zoom_extra: None,
@@ -579,9 +604,35 @@ impl<'a> Draw<'a> {
 
     /// Specifies the figure size in points
     ///
+    /// The 2D renderer converts the size to pixels with `width * 4 / 3` and
+    /// `height * 4 / 3`; its default canvas is `800 x 600` pixels.
+    ///
     /// Default: `None` (automatic size)
     pub fn set_size(&mut self, width: f64, height: f64) -> &mut Self {
         self.size = Some((width, height));
+        self
+    }
+
+    /// Sets the style of the figsvg 2D renderer
+    ///
+    /// Default: [Style2D::Book]
+    pub fn set_style_2d(&mut self, style: Style2D) -> &mut Self {
+        self.style_2d = style;
+        self
+    }
+
+    /// Sets a callback function to perform extra drawing on the figsvg 2D canvas
+    ///
+    /// Default: `None`
+    ///
+    /// The function is `|canvas, layout| { ... }` and is called after the mesh
+    /// and before the file is saved. This callback is the 2D replacement for
+    /// [extra](Self::extra).
+    pub fn set_annotation<F>(&mut self, callback: F) -> &mut Self
+    where
+        F: Fn(&mut FigCanvas, &Layout) + 'a,
+    {
+        self.annotation = Some(Box::new(callback));
         self
     }
 
@@ -693,19 +744,26 @@ impl<'a> Draw<'a> {
     /// Draws all points (dots)
     pub fn point_dots(&mut self, mesh: &Mesh) {
         if mesh.ndim == 2 {
-            self.canvas_point_dots.points_begin();
-            mesh.points.iter().for_each(|point| {
-                self.canvas_point_dots.points_add(point.coords[0], point.coords[1]);
-            });
-            self.canvas_point_dots.points_end();
-        } else {
-            self.canvas_point_dots.points_3d_begin();
-            mesh.points.iter().for_each(|point| {
-                self.canvas_point_dots
-                    .points_3d_add(point.coords[0], point.coords[1], point.coords[2]);
-            });
-            self.canvas_point_dots.points_3d_end();
+            self.ensure_canvas_2d(mesh);
+            let layout = self.copy_layout_2d();
+            let (radius, stroke, fill) = point_dot(self.style_2d);
+            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+            for point in &mesh.points {
+                canvas.circle(
+                    layout.map([point.coords[0], point.coords[1]]),
+                    radius,
+                    &stroke,
+                    Some(fill),
+                );
+            }
+            return;
         }
+        self.canvas_point_dots.points_3d_begin();
+        mesh.points.iter().for_each(|point| {
+            self.canvas_point_dots
+                .points_3d_add(point.coords[0], point.coords[1], point.coords[2]);
+        });
+        self.canvas_point_dots.points_3d_end();
         self.plot.add(&self.canvas_point_dots);
     }
 
@@ -714,41 +772,53 @@ impl<'a> Draw<'a> {
     /// **Note:** Non-zero point markers are shown within parentheses.
     pub fn point_ids(&mut self, mesh: &Mesh) {
         if mesh.ndim == 2 {
-            mesh.points.iter().for_each(|point| {
+            self.ensure_canvas_2d(mesh);
+            let layout = self.copy_layout_2d();
+            let (size, colour) = point_label(self.style_2d);
+            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+            for point in &mesh.points {
                 let msg = if point.marker != 0 && self.show_point_marker {
                     format!("{}({})", point.id, point.marker)
                 } else {
                     format!("{}", point.id)
                 };
-                self.canvas_point_ids.draw(point.coords[0], point.coords[1], &msg);
-            });
-        } else {
-            mesh.points.iter().for_each(|point| {
-                let msg = if point.marker != 0 && self.show_point_marker {
-                    format!("{}({})", point.id, point.marker)
-                } else {
-                    format!("{}", point.id)
-                };
-                self.canvas_point_ids
-                    .draw_3d(point.coords[0], point.coords[1], point.coords[2], &msg);
-            });
+                canvas.text(
+                    &msg,
+                    layout.map([point.coords[0], point.coords[1]]),
+                    size,
+                    FigAnchor::MiddleBaseline,
+                    colour,
+                );
+            }
+            return;
         }
+        mesh.points.iter().for_each(|point| {
+            let msg = if point.marker != 0 && self.show_point_marker {
+                format!("{}({})", point.id, point.marker)
+            } else {
+                format!("{}", point.id)
+            };
+            self.canvas_point_ids
+                .draw_3d(point.coords[0], point.coords[1], point.coords[2], &msg);
+        });
         self.plot.add(&self.canvas_point_ids);
     }
 
     /// Draws cells
     pub fn cells(&mut self, mesh: &Mesh) -> Result<(), StrError> {
+        if mesh.ndim == 2 {
+            return self.draw_cells_2d(mesh);
+        }
+
         // holds the IDs of shell cells
         let mut shell_cell_ids = Vec::new();
 
-        // loop over cells (draws the wireframe if 3D)
+        // loop over cells (draws the wireframe in 3D)
         for cell_id in 0..mesh.cells.len() {
-            if mesh.ndim == 3 {
-                let class = mesh.cells[cell_id].kind.class();
-                if class == GeoClass::Tri || class == GeoClass::Qua {
-                    shell_cell_ids.push(cell_id);
-                }
-            };
+            let class = mesh.cells[cell_id].kind.class();
+            if class == GeoClass::Tri || class == GeoClass::Qua {
+                shell_cell_ids.push(cell_id);
+            }
             let canvas = if mesh.cells[cell_id].kind.is_lin() {
                 &mut self.canvas_lin_cells
             } else {
@@ -778,6 +848,12 @@ impl<'a> Draw<'a> {
     pub fn cell_ids(&mut self, mesh: &Mesh) -> Result<(), StrError> {
         // auxiliary
         let mut x = Vector::new(mesh.ndim);
+        let two_d = mesh.ndim == 2;
+        if two_d {
+            self.ensure_canvas_2d(mesh);
+        }
+        let layout = if two_d { Some(self.copy_layout_2d()) } else { None };
+        let (size, colour) = cell_label(self.style_2d);
 
         // loop over all cells
         for cell_id in 0..mesh.cells.len() {
@@ -809,15 +885,26 @@ impl<'a> Draw<'a> {
             } else {
                 format!("{}", cell.id)
             };
-            if mesh.ndim == 2 {
-                self.canvas_cell_ids.draw(x[0], x[1], msg.as_str());
+            if two_d {
+                let at = layout
+                    .as_ref()
+                    .expect("the figsvg 2D layout must exist")
+                    .map([x[0], x[1]]);
+                self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist").text(
+                    &msg,
+                    at,
+                    size,
+                    FigAnchor::MiddleBaseline,
+                    colour,
+                );
             } else {
                 self.canvas_cell_ids.draw_3d(x[0], x[1], x[2], msg.as_str());
             }
         }
 
-        // add to plot
-        self.plot.add(&self.canvas_cell_ids);
+        if !two_d {
+            self.plot.add(&self.canvas_cell_ids);
+        }
         Ok(())
     }
 
@@ -1043,6 +1130,93 @@ impl<'a> Draw<'a> {
         }
     }
 
+    /// Returns the figsvg canvas size in pixels
+    fn canvas_size_px(&self) -> (f64, f64) {
+        match self.size {
+            Some((width, height)) => (width * 4.0 / 3.0, height * 4.0 / 3.0),
+            None => (800.0, 600.0),
+        }
+    }
+
+    /// Replaces the figsvg canvas and layout for the given mesh
+    fn reset_canvas_2d(&mut self, mesh: &Mesh) {
+        let layout = Layout::from_mesh(
+            mesh,
+            self.range_2d,
+            self.m_range,
+            self.canvas_size_px(),
+            self.unequal_exes,
+        );
+        let (width, height) = layout.canvas_size();
+        self.canvas_2d = Some(FigCanvas::new(width, height));
+        self.layout_2d = Some(layout);
+    }
+
+    /// Creates the figsvg canvas and layout on first use
+    fn ensure_canvas_2d(&mut self, mesh: &Mesh) {
+        if self.canvas_2d.is_none() || self.layout_2d.is_none() {
+            self.reset_canvas_2d(mesh);
+        }
+    }
+
+    /// Returns a copy of the figsvg layout
+    fn copy_layout_2d(&self) -> Layout {
+        self.layout_2d
+            .as_ref()
+            .expect("the figsvg 2D layout must exist")
+            .clone()
+    }
+
+    /// Draws the 2D cells with the figsvg renderer
+    fn draw_cells_2d(&mut self, mesh: &Mesh) -> Result<(), StrError> {
+        self.ensure_canvas_2d(mesh);
+        let layout = self.copy_layout_2d();
+        let style = self.style_2d;
+        let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+
+        if let Some(fill) = cell_fill(style) {
+            let stroke = FigStroke {
+                width: 0.0,
+                colour: fill,
+                dash: None,
+            };
+            for cell in &mesh.cells {
+                if cell.kind.ndim() != 2 {
+                    continue;
+                }
+                let mut points = Vec::with_capacity(cell.kind.nedge());
+                for e in 0..cell.kind.nedge() {
+                    let id = cell.points[cell.kind.edge_node_id(e, 0)];
+                    points.push(layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]));
+                }
+                canvas.polygon(&points, &stroke, Some(fill));
+            }
+        }
+
+        for edge in deduplicated_edges(mesh) {
+            let points: Vec<[f64; 2]> = edge
+                .points
+                .iter()
+                .map(|&id| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]))
+                .collect();
+            draw_edge(&points, edge.kind, edge.is_boundary(), style, canvas);
+        }
+
+        let stroke = lin_cell_stroke(style);
+        for cell in &mesh.cells {
+            if cell.kind.ndim() != 1 {
+                continue;
+            }
+            let points: Vec<[f64; 2]> = cell
+                .points
+                .iter()
+                .map(|&id| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]))
+                .collect();
+            edge_path(&points, cell.kind, canvas, &stroke);
+        }
+        Ok(())
+    }
+
     /// Configures the plot range
     fn config_plot_range(&mut self, mesh: &Mesh) {
         let (xmin, xmax) = mesh.get_limits();
@@ -1239,7 +1413,7 @@ impl<'a> Draw<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::Draw;
+    use super::{Draw, Style2D};
     use crate::mesh::{Features, Mesh, Samples};
     use plotpy::{Canvas, Plot, Text};
 
@@ -1642,6 +1816,16 @@ mod tests {
         assert!(draw.extra.is_none());
         draw.extra(|_, _| {});
         assert!(draw.extra.is_some());
+
+        // Test style_2d
+        assert_eq!(draw.style_2d, Style2D::Book);
+        draw.set_style_2d(Style2D::Diagnostic);
+        assert_eq!(draw.style_2d, Style2D::Diagnostic);
+
+        // Test annotation
+        assert!(draw.annotation.is_none());
+        draw.set_annotation(|_, _| {});
+        assert!(draw.annotation.is_some());
 
         // Test zoom_2d
         assert!(draw.zoom_2d.is_none());
