@@ -6,13 +6,15 @@ pub use viewport::Layout;
 
 use super::canvas2d::{
     cell_fill, cell_label, deduplicated_edges, draw_edge, draw_frame, edge_path, lin_cell_stroke, point_dot,
-    point_label,
+    point_label, EDGE_MARKER_PX,
 };
 use super::{Features, Mesh};
 use crate::mesh::Triangulation;
 use crate::shapes::{GeoClass, GeoKind, Scratchpad};
 use crate::StrError;
-use figsvg::{Anchor as FigAnchor, Canvas as FigCanvas, Stroke as FigStroke};
+use figsvg::{
+    Anchor as FigAnchor, Canvas as FigCanvas, Colour as FigColour, Stroke as FigStroke, Transform as FigTransform,
+};
 use plotpy::{Canvas, Curve, InsetAxes, Plot, Text};
 use russell_lab::math::PI;
 use russell_lab::{sort2, sort4, Vector};
@@ -922,55 +924,31 @@ impl<'a> Draw<'a> {
 
     /// Draws edge markers
     ///
-    /// **Note:** The 2D output of this method is drawn on the plotpy layers and is not part of
-    /// the 2D SVG written by [Draw::all], which renders onto the figsvg canvas.
+    /// In 2D, the marker text is rotated by the angle of the edge normal so that it
+    /// runs along the leader; [set_tol_edge_marker](Self::set_tol_edge_marker) snaps
+    /// near-horizontal and near-vertical normals to 0 and 90 degrees.
     pub fn edge_markers(&mut self, features: &Features) -> Result<(), StrError> {
-        let mesh = &features.mesh;
+        let mesh = features.mesh;
         let ndim = mesh.ndim;
-        let ksi = &[0.0, 0.0];
-        let mut un = Tensor1::new();
-        let mut x = Tensor1::new();
-        let mut sum = 0.0;
-        for i in 0..ndim {
-            sum += f64::abs(features.max[i] - features.min[i]) * f64::abs(features.max[i] - features.min[i]);
+        if ndim == 2 {
+            self.ensure_canvas_2d(mesh);
+            let layout = self.copy_layout_2d();
+            let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+            return draw_edge_markers_2d(
+                canvas,
+                &layout,
+                features,
+                self.m_normal_vector_marker,
+                self.tol_edge_marker,
+            );
         }
-        let s = f64::sqrt(sum) * self.m_normal_vector_marker;
+        let mut x = Tensor1::new();
         for (marker, p1, p2) in &mesh.marked_edges {
-            if ndim == 2 {
-                let mut key = (*p1, *p2);
-                sort2(&mut key.0, &mut key.1);
-                if let Some(edge) = features.edges.get(&key) {
-                    let mut pad = Scratchpad::new(ndim, edge.kind)?;
-                    mesh.set_pad(&mut pad, &edge.points);
-                    pad.calc_normal_vector(&mut un, ksi)?;
-                    pad.calc_coords(&mut x, ksi)?;
-                    let alpha = if f64::abs(un.get(1)) < self.tol_edge_marker {
-                        0.0
-                    } else if f64::abs(un.get(0)) < self.tol_edge_marker {
-                        90.0
-                    } else {
-                        f64::atan(un.get(1) / un.get(0)) * 180.0 / PI
-                    };
-                    self.canvas_edge_markers.set_rotation(alpha).draw(
-                        x.get(0) + 0.5 * s * un.get(0),
-                        x.get(1) + 0.5 * s * un.get(1),
-                        &format!("{}", marker),
-                    );
-                    self.canvas_edge_markers_lines.draw_polyline(
-                        &[
-                            [x.get(0), x.get(1)],
-                            [x.get(0) + s * un.get(0), x.get(1) + s * un.get(1)],
-                        ],
-                        false,
-                    );
-                }
-            } else {
-                for i in 0..ndim {
-                    x.set(i, 0.5 * (mesh.points[*p1].coords[i] + mesh.points[*p2].coords[i]));
-                }
-                self.canvas_edge_markers
-                    .draw_3d(x.get(0), x.get(1), x.get(2), &format!("{}", marker));
+            for i in 0..ndim {
+                x.set(i, 0.5 * (mesh.points[*p1].coords[i] + mesh.points[*p2].coords[i]));
             }
+            self.canvas_edge_markers
+                .draw_3d(x.get(0), x.get(1), x.get(2), &format!("{}", marker));
         }
         self.plot.add(&self.canvas_edge_markers_lines);
         self.plot.add(&self.canvas_edge_markers);
@@ -1325,6 +1303,10 @@ impl<'a> Draw<'a> {
             if self.show_point_ids {
                 self.point_ids(mesh);
             }
+            if self.show_edge_markers {
+                let features = Features::new(mesh, false);
+                self.edge_markers(&features)?;
+            }
             if self.style_2d == Style2D::Diagnostic && !self.hide_axes {
                 let layout = self.copy_layout_2d();
                 let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
@@ -1440,6 +1422,69 @@ impl<'a> Draw<'a> {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+/// Returns the length of the diagonal of the features bounding box
+fn bbox_diagonal(features: &Features) -> f64 {
+    let mut sum = 0.0;
+    for i in 0..features.mesh.ndim {
+        let size = f64::abs(features.max[i] - features.min[i]);
+        sum += size * size;
+    }
+    f64::sqrt(sum)
+}
+
+/// Draws the 2D edge markers: a leader from the edge midpoint and the rotated marker text
+fn draw_edge_markers_2d(
+    canvas: &mut FigCanvas,
+    layout: &Layout,
+    features: &Features,
+    m_normal_vector_marker: f64,
+    tol_edge_marker: f64,
+) -> Result<(), StrError> {
+    let mesh = features.mesh;
+    let s = bbox_diagonal(features) * m_normal_vector_marker;
+    let ksi = &[0.0, 0.0];
+    let mut un = Tensor1::new();
+    let mut x = Tensor1::new();
+    for (marker, p1, p2) in &mesh.marked_edges {
+        let mut key = (*p1, *p2);
+        sort2(&mut key.0, &mut key.1);
+        let Some(edge) = features.edges.get(&key) else {
+            continue;
+        };
+        let mut pad = Scratchpad::new(mesh.ndim, edge.kind)?;
+        mesh.set_pad(&mut pad, &edge.points);
+        pad.calc_normal_vector(&mut un, ksi)?;
+        pad.calc_coords(&mut x, ksi)?;
+
+        // the marker runs along the edge normal; snap near-horizontal and
+        // near-vertical normals so that the text stays exactly horizontal or vertical
+        let deg = if f64::abs(un.get(1)) < tol_edge_marker {
+            0.0
+        } else if f64::abs(un.get(0)) < tol_edge_marker {
+            90.0
+        } else {
+            f64::atan(un.get(1) / un.get(0)) * 180.0 / PI
+        };
+
+        // the text is rotated about the anchor itself, so the glyphs stay on the leader tip
+        let midpoint = layout.map([x.get(0), x.get(1)]);
+        let anchor = layout.map([x.get(0) + s * un.get(0), x.get(1) + s * un.get(1)]);
+        canvas.line(midpoint, anchor, &FigStroke::hairline());
+        canvas.group(Some(FigTransform::rotate(deg, anchor[0], anchor[1])), None, |c| {
+            c.text(
+                &format!("{}", marker),
+                anchor,
+                EDGE_MARKER_PX,
+                FigAnchor::MiddleBaseline,
+                FigColour::BLACK,
+            );
+        });
+    }
+    Ok(())
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 #[cfg(test)]
 mod tests {
     use super::{Draw, Style2D};
@@ -1464,9 +1509,9 @@ mod tests {
         format!("{:x}", Md5::digest(&bytes))
     }
 
-    /// Renders a 2D mesh into a uniquely named file in the temporary directory,
-    /// checks that a real SVG was produced, and removes the file
-    fn render_2d_and_check(draw: &mut Draw, mesh: &Mesh, label: &str) {
+    /// Renders a 2D mesh into a uniquely named file in the temporary directory and
+    /// returns the SVG text, removing the file
+    fn render_2d_text(draw: &mut Draw, mesh: &Mesh, label: &str) -> String {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let filename = format!("gemlab_draw_{}_{}_{}.svg", label, std::process::id(), id);
@@ -1474,8 +1519,15 @@ mod tests {
         draw.all(mesh, &path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("<svg"), "the SVG header of {} is missing", label);
-        assert!(text.contains("<path d=\"M "), "the cell paths of {} are missing", label);
         let _ = std::fs::remove_file(&path);
+        text
+    }
+
+    /// Renders a 2D mesh into a uniquely named file in the temporary directory,
+    /// checks that a real SVG was produced, and removes the file
+    fn render_2d_and_check(draw: &mut Draw, mesh: &Mesh, label: &str) {
+        let text = render_2d_text(draw, mesh, label);
+        assert!(text.contains("<path d=\"M "), "the cell paths of {} are missing", label);
     }
 
     fn labels_and_caption() -> (Text, Text) {
@@ -1652,6 +1704,32 @@ mod tests {
     #[test]
     fn golden_two_qua4_book_style() {
         assert_eq!(render_golden_two_qua4_book(), GOLDEN_TWO_QUA4_BOOK_MD5);
+    }
+
+    #[test]
+    fn draw_2d_edge_markers_rotate_and_label() {
+        // Samples::two_qua4 carries six marked edges: -100, -200, -300 twice, and -400 twice
+        let mesh = Samples::two_qua4();
+        assert_eq!(mesh.marked_edges.len(), 6);
+        let mut draw = Draw::new();
+        draw.show_edge_markers(true);
+        let svg = render_2d_text(&mut draw, &mesh, "edge_markers");
+
+        // one rotated group, one leader, and one label per marked edge
+        assert_eq!(svg.matches("<g transform=\"rotate(").count(), 6);
+        assert_eq!(svg.matches("<line ").count(), 6);
+        assert_eq!(svg.matches("</text>").count(), 6);
+        for marker in ["-100", "-200", "-300", "-400"] {
+            assert!(
+                svg.contains(&format!(">{}</text>", marker)),
+                "the marker {} is missing",
+                marker
+            );
+        }
+
+        // the top and bottom normals are vertical (90 degrees); the left and right ones are horizontal (0)
+        assert_eq!(svg.matches("transform=\"rotate(90 ").count(), 4);
+        assert_eq!(svg.matches("transform=\"rotate(0 ").count(), 2);
     }
 
     #[test]

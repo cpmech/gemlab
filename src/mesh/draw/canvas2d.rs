@@ -211,6 +211,9 @@ pub(crate) fn lin_cell_stroke(style: Style2D) -> Stroke {
     }
 }
 
+/// Font size of an edge marker, in page pixels.
+pub(crate) const EDGE_MARKER_PX: f64 = 9.0;
+
 /// Appends the SVG path for a linear or curved edge.
 ///
 /// The points are page coordinates in the order of the edge control nodes.
