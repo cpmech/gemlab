@@ -873,214 +873,246 @@ mod tests {
         assert_eq!(Gauss::new_or_sized(GeoKind::Qua8, Some(1)).unwrap().npoint(), 1);
     }
 
-    // Do not delete the code below (used to draw the Gauss points)
+    // Developer figures for the integration points
 
-    /*
+    use crate::mesh::canvas2d::draw_frame;
+    use crate::mesh::{Camera3D, Canvas, Colour, Layout, Stroke};
 
-    use plotpy::{Canvas, Plot, Text};
+    const SAVE_FIGURE: bool = false;
 
-    #[test]
-    fn draw_gauss_points_tri() {
-        for ng in [1, 3, 4, 6, 7, 12, 16] {
-            let mut plot = Plot::new();
-            let mut canvas = Canvas::new();
-            canvas
-                .set_face_color("None")
-                .set_line_width(2.0)
-                .draw_polyline(&[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], true);
-            plot.add(&canvas);
-            let color = "#000000";
-            let size = 0.01;
-            let gap = 0.015;
-            canvas.set_face_color(color).set_edge_color(color);
-            let mut text1 = Text::new();
-            let mut text2 = Text::new();
-            text1
-                .set_color("#eb0707")
-                .set_fontsize(12.0)
-                .set_align_horizontal("center")
-                .set_align_vertical("bottom");
-            text2.set_align_horizontal("center").set_align_vertical("top");
-            let gauss = Gauss::new_sized(GeoClass::Tri, ng).unwrap();
-            for (i, point) in gauss.data.iter().enumerate() {
-                text1.draw(point[0], point[1] + gap, &format!("{}", 1 + i));
-                text2.draw(point[0], point[1] - gap, &format!("({:.3}, {:.3})", point[0], point[1]));
-                canvas.draw_circle(point[0], point[1], size);
-            }
-            plot.add(&canvas)
-                .add(&text1)
-                .add(&text2)
-                .set_range(-0.1, 1.1, -0.1, 1.1)
-                .set_rotation_ticks_x(90.0)
-                .set_ticks_x(0.25, -1.0, "")
-                .set_equal_axes(true)
-                .grid_and_labels("$\\xi_1$", "$\\xi_2$")
-                .set_figure_size_points(500.0, 500.0)
-                .save(&format!("/tmp/gemlab/gauss_points_tri_{}.svg", ng))
-                .unwrap();
+    /// Draws the integration points of a triangle in the reference space
+    fn draw_gauss_points_tri(ng: usize, filename: &str) {
+        let mut canvas = Canvas::new(500.0, 500.0);
+        let layout = Layout::new((500.0, 500.0), (-0.1, 1.1, -0.1, 1.1), false);
+        let outline = Stroke {
+            width: 2.0,
+            colour: Colour::BLACK,
+            dash: None,
+        };
+        draw_frame(&layout, &mut canvas);
+        canvas.polygon(
+            &[layout.map([0.0, 0.0]), layout.map([1.0, 0.0]), layout.map([0.0, 1.0])],
+            &outline,
+            None,
+        );
+        let gauss = Gauss::new_sized(GeoClass::Tri, ng).unwrap();
+        let radius = 0.01 * layout.scale();
+        let gap = 0.015 * layout.scale();
+        for (i, point) in gauss.data.iter().enumerate() {
+            let at = layout.map([point[0], point[1]]);
+            canvas.circle(at, radius, &Stroke::hairline(), Some(Colour::BLACK));
+            canvas.text(
+                &format!("{}", 1 + i),
+                [at[0], at[1] + gap],
+                12.0,
+                figsvg::Anchor::MiddleBottom,
+                Colour::new(0xeb, 0x07, 0x07),
+            );
+            canvas.text(
+                &format!("({:.3}, {:.3})", point[0], point[1]),
+                [at[0], at[1] - gap],
+                10.0,
+                figsvg::Anchor::MiddleTop,
+                Colour::BLACK,
+            );
         }
+        canvas.text(
+            "\u{3be}1",
+            [250.0, 485.0],
+            12.0,
+            figsvg::Anchor::MiddleBaseline,
+            Colour::BLACK,
+        );
+        canvas.text(
+            "\u{3be}2",
+            [12.0, 250.0],
+            12.0,
+            figsvg::Anchor::MiddleBaseline,
+            Colour::BLACK,
+        );
+        canvas.save(std::path::Path::new(filename)).unwrap();
     }
 
-    #[test]
-    fn draw_gauss_points_qua() {
-        const COMPARE_HYPLAS: bool = false;
-        const HYPLAS4: [[f64; 2]; 4] = [
-            [-0.577350269189626, -0.577350269189626],
-            [-0.577350269189626, 0.577350269189626],
-            [0.577350269189626, -0.577350269189626],
-            [0.577350269189626, 0.577350269189626],
+    /// Draws the integration points of a quadrilateral in the reference space
+    fn draw_gauss_points_qua(ng: usize, filename: &str) {
+        let mut canvas = Canvas::new(500.0, 500.0);
+        let layout = Layout::new((500.0, 500.0), (-1.1, 1.1, -1.1, 1.1), false);
+        let outline = Stroke {
+            width: 2.0,
+            colour: Colour::BLACK,
+            dash: None,
+        };
+        draw_frame(&layout, &mut canvas);
+        canvas.rect(
+            layout.map([-1.0, 1.0])[0],
+            layout.map([-1.0, 1.0])[1],
+            layout.map([1.0, -1.0])[0] - layout.map([-1.0, 1.0])[0],
+            layout.map([1.0, -1.0])[1] - layout.map([-1.0, 1.0])[1],
+            &outline,
+            None,
+        );
+        let gauss = Gauss::new_sized(GeoClass::Qua, ng).unwrap();
+        let radius = 0.025 * layout.scale();
+        let gap = 0.03 * layout.scale();
+        for (i, point) in gauss.data.iter().enumerate() {
+            let at = layout.map([point[0], point[1]]);
+            canvas.circle(at, radius, &Stroke::hairline(), Some(Colour::BLACK));
+            canvas.text(
+                &format!("{}", 1 + i),
+                [at[0], at[1] + gap],
+                12.0,
+                figsvg::Anchor::MiddleBottom,
+                Colour::new(0xeb, 0x07, 0x07),
+            );
+            canvas.text(
+                &format!("({:.3}, {:.3})", point[0], point[1]),
+                [at[0], at[1] - gap],
+                10.0,
+                figsvg::Anchor::MiddleTop,
+                Colour::BLACK,
+            );
+        }
+        canvas.text(
+            "\u{3be}1",
+            [250.0, 485.0],
+            12.0,
+            figsvg::Anchor::MiddleBaseline,
+            Colour::BLACK,
+        );
+        canvas.text(
+            "\u{3be}2",
+            [12.0, 250.0],
+            12.0,
+            figsvg::Anchor::MiddleBaseline,
+            Colour::BLACK,
+        );
+        canvas.save(std::path::Path::new(filename)).unwrap();
+    }
+
+    /// Draws the integration points of a tetrahedron in the reference space
+    fn draw_gauss_points_tet(ng: usize, filename: &str) {
+        let vertices = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let edges = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
+        draw_gauss_points_3d(ng, GeoClass::Tet, &vertices, &edges, filename);
+    }
+
+    /// Draws the integration points of a hexahedron in the reference space
+    fn draw_gauss_points_hex(ng: usize, filename: &str) {
+        let vertices = [
+            [-1.0, -1.0, -1.0],
+            [1.0, -1.0, -1.0],
+            [1.0, 1.0, -1.0],
+            [-1.0, 1.0, -1.0],
+            [-1.0, -1.0, 1.0],
+            [1.0, -1.0, 1.0],
+            [1.0, 1.0, 1.0],
+            [-1.0, 1.0, 1.0],
         ];
-        const HYPLAS9: [[f64; 2]; 9] = [
-            [-0.774596669241483, -0.774596669241483],
-            [-0.774596669241483, 0.0],
-            [-0.774596669241483, 0.774596669241483],
-            [0.0, -0.774596669241483],
-            [0.0, 0.0],
-            [0.0, 0.774596669241483],
-            [0.774596669241483, -0.774596669241483],
-            [0.774596669241483, 0.0],
-            [0.774596669241483, 0.774596669241483],
+        let edges = [
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (3, 0),
+            (4, 5),
+            (5, 6),
+            (6, 7),
+            (7, 4),
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 7),
         ];
-        for ng in [1, 4, 9, 16] {
-            let mut plot = Plot::new();
-            let mut canvas = Canvas::new();
-            canvas
-                .set_face_color("None")
-                .set_line_width(2.0)
-                .draw_rectangle(-1.0, -1.0, 2.0, 2.0);
-            plot.add(&canvas);
-            let color = "#000000";
-            let size = 0.025;
-            let gap = 0.03;
-            canvas.set_face_color(color).set_edge_color(color);
-            let mut text1 = Text::new();
-            let mut text2 = Text::new();
-            text1
-                .set_color("#eb0707")
-                .set_fontsize(12.0)
-                .set_align_horizontal("center")
-                .set_align_vertical("bottom");
-            text2.set_align_horizontal("center").set_align_vertical("top");
-            let gauss = Gauss::new_sized(GeoClass::Qua, ng).unwrap();
-            for (i, point) in gauss.data.iter().enumerate() {
-                text1.draw(point[0], point[1] + gap, &format!("{}", 1 + i));
-                text2.draw(point[0], point[1] - gap, &format!("({:.3}, {:.3})", point[0], point[1]));
-                canvas.draw_circle(point[0], point[1], size);
-            }
-            if COMPARE_HYPLAS && (ng == 4 || ng == 9) {
-                canvas.set_face_color("None").set_edge_color("green");
-                text1.set_align_vertical("top");
-                for i in 0..ng {
-                    if ng == 4 {
-                        canvas.draw_circle(HYPLAS4[i][0], HYPLAS4[i][1], 2.0 * size);
-                        text1.draw(HYPLAS4[i][0], HYPLAS4[i][1] - 2.0 * gap, &format!("{}", 1 + i));
-                    } else {
-                        canvas.draw_circle(HYPLAS9[i][0], HYPLAS9[i][1], 2.0 * size);
-                        text1.draw(HYPLAS9[i][0], HYPLAS9[i][1] - 2.0 * gap, &format!("{}", 1 + i));
-                    }
-                }
-            }
-            plot.add(&canvas)
-                .add(&text1)
-                .add(&text2)
-                .set_range(-1.1, 1.1, -1.1, 1.1)
-                .set_rotation_ticks_x(90.0)
-                .set_ticks_x(0.25, -1.0, "")
-                .set_equal_axes(true)
-                .grid_and_labels("$\\xi_1$", "$\\xi_2$")
-                .set_figure_size_points(500.0, 500.0)
-                .save(&format!("/tmp/gemlab/gauss_points_qua_{}.svg", ng))
-                .unwrap();
+        draw_gauss_points_3d(ng, GeoClass::Hex, &vertices, &edges, filename);
+    }
+
+    /// Draws the outline and ids of the integration points in a 3D reference space
+    fn draw_gauss_points_3d(
+        ng: usize,
+        class: GeoClass,
+        vertices: &[[f64; 3]],
+        edges: &[(usize, usize)],
+        filename: &str,
+    ) {
+        let gauss = Gauss::new_sized(class, ng).unwrap();
+        let mut points: Vec<[f64; 3]> = vertices.to_vec();
+        for point in gauss.data {
+            points.push([point[0], point[1], point[2]]);
         }
+        let mut camera = Camera3D::new(30.0, 15.0);
+        camera.fit_to_canvas(&points, 500.0, 500.0, 36.0, false, 0.1);
+        let mut canvas = Canvas::new(500.0, 500.0);
+        let stroke = Stroke {
+            width: 2.0,
+            colour: Colour::BLACK,
+            dash: None,
+        };
+        for (a, b) in edges {
+            canvas.line(camera.map(vertices[*a]), camera.map(vertices[*b]), &stroke);
+        }
+        for (i, point) in gauss.data.iter().enumerate() {
+            let at = camera.map([point[0], point[1], point[2]]);
+            canvas.circle(at, 2.5, &Stroke::hairline(), Some(Colour::new(0xff, 0x00, 0x00)));
+            canvas.text(
+                &format!("{}", 1 + i),
+                at,
+                12.0,
+                figsvg::Anchor::MiddleBaseline,
+                Colour::new(0xeb, 0x07, 0x07),
+            );
+        }
+        canvas.save(std::path::Path::new(filename)).unwrap();
     }
 
     #[test]
-    fn draw_gauss_points_tet() {
-        for ng in [1, 4, 5, 8, 14, 15, 24] {
-            let mut plot = Plot::new();
-            let mut canvas = Canvas::new();
-            canvas.set_face_color("None").set_line_width(2.0).draw_polyline(
-                &[
-                    [0.0, 0.0, 0.0],
-                    [1.0, 0.0, 0.0],
-                    [0.0, 1.0, 0.0],
-                    [0.0, 0.0, 0.0],
-                    [0.0, 0.0, 1.0],
-                    [1.0, 0.0, 0.0],
-                ],
-                false,
-            );
-            canvas.draw_polyline(&[[0.0, 0.0, 1.0], [0.0, 1.0, 0.0]], false);
-            plot.add(&canvas);
-            let mut text1 = Text::new();
-            text1
-                .set_color("#eb0707")
-                .set_fontsize(12.0)
-                .set_bbox(true)
-                .set_bbox_facecolor("white")
-                .set_bbox_style("square,pad=0.05")
-                .set_align_horizontal("center")
-                .set_align_vertical("center");
-            let gauss = Gauss::new_sized(GeoClass::Tet, ng).unwrap();
-            for (i, point) in gauss.data.iter().enumerate() {
-                text1.draw_3d(point[0], point[1], point[2], &format!("{}", 1 + i));
-            }
-            plot.add(&canvas)
-                .add(&text1)
-                .set_equal_axes(true)
-                .set_camera(30.0, 15.0)
-                .set_labels_3d("$\\xi_1$", "$\\xi_2$", "$\\xi_3$")
-                .set_figure_size_points(500.0, 500.0)
-                .save(&format!("/tmp/gemlab/gauss_points_tet_{}.svg", ng))
-                .unwrap();
+    fn draw_gauss_points_works() {
+        let dir = std::env::temp_dir();
+        let id = std::process::id();
+        for (ng, expected) in [(1, 1), (3, 3), (4, 4), (7, 7)] {
+            let path = dir.join(format!("gemlab_gauss_tri_{}_{}.svg", id, ng));
+            draw_gauss_points_tri(ng, path.to_str().unwrap());
+            let svg = std::fs::read_to_string(&path).unwrap();
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(svg.matches("<circle").count(), expected);
+            assert!(svg.contains(">1</text>"));
+            assert!(svg.contains("<polygon"));
         }
+        for ng in [1, 4, 9] {
+            let path = dir.join(format!("gemlab_gauss_qua_{}_{}.svg", id, ng));
+            draw_gauss_points_qua(ng, path.to_str().unwrap());
+            let svg = std::fs::read_to_string(&path).unwrap();
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(svg.matches("<circle").count(), ng);
+            assert!(svg.contains("<rect"));
+        }
+        let path = dir.join(format!("gemlab_gauss_tet_{}.svg", id));
+        draw_gauss_points_tet(4, path.to_str().unwrap());
+        let svg = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(svg.contains("<line"));
+        assert!(svg.contains("<circle"));
+        let path = dir.join(format!("gemlab_gauss_hex_{}.svg", id));
+        draw_gauss_points_hex(8, path.to_str().unwrap());
+        let svg = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(svg.contains("<line"));
+        assert!(svg.contains("<circle"));
     }
 
     #[test]
-    fn draw_gauss_points_hex() {
-        for ng in [6, 8, 14, 27, 64] {
-            let mut plot = Plot::new();
-            let mut canvas = Canvas::new();
-            canvas.set_face_color("None").set_line_width(2.0).draw_polyline(
-                &[
-                    [-1.0, -1.0, -1.0],
-                    [1.0, -1.0, -1.0],
-                    [1.0, 1.0, -1.0],
-                    [-1.0, 1.0, -1.0],
-                ],
-                true,
-            );
-            canvas.draw_polyline(
-                &[[-1.0, -1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]],
-                true,
-            );
-            canvas.draw_polyline(&[[-1.0, -1.0, -1.0], [-1.0, -1.0, 1.0]], false);
-            canvas.draw_polyline(&[[1.0, -1.0, -1.0], [1.0, -1.0, 1.0]], false);
-            canvas.draw_polyline(&[[1.0, 1.0, -1.0], [1.0, 1.0, 1.0]], false);
-            canvas.draw_polyline(&[[-1.0, 1.0, -1.0], [-1.0, 1.0, 1.0]], false);
-            plot.add(&canvas);
-            let mut text1 = Text::new();
-            text1
-                .set_color("#eb0707")
-                .set_fontsize(12.0)
-                .set_bbox(true)
-                .set_bbox_facecolor("white")
-                .set_bbox_style("square,pad=0.05")
-                .set_align_horizontal("center")
-                .set_align_vertical("center");
-            let gauss = Gauss::new_sized(GeoClass::Hex, ng).unwrap();
-            for (i, point) in gauss.data.iter().enumerate() {
-                text1.draw_3d(point[0], point[1], point[2], &format!("{}", 1 + i));
+    fn draw_gauss_points_dev_figures_work() {
+        if SAVE_FIGURE {
+            for ng in [1, 3, 4, 6, 7, 12, 16] {
+                draw_gauss_points_tri(ng, &format!("/tmp/gemlab/gauss_points_tri_{}.svg", ng));
             }
-            plot.add(&canvas)
-                .add(&text1)
-                .set_equal_axes(true)
-                .set_camera(30.0, 15.0)
-                .set_labels_3d("$\\xi_1$", "$\\xi_2$", "$\\xi_3$")
-                .set_figure_size_points(500.0, 500.0)
-                .save(&format!("/tmp/gemlab/gauss_points_hex_{}.svg", ng))
-                .unwrap();
+            for ng in [1, 4, 9, 16] {
+                draw_gauss_points_qua(ng, &format!("/tmp/gemlab/gauss_points_qua_{}.svg", ng));
+            }
+            for ng in [1, 4, 5, 8, 14, 15, 24] {
+                draw_gauss_points_tet(ng, &format!("/tmp/gemlab/gauss_points_tet_{}.svg", ng));
+            }
+            for ng in [6, 8, 14, 27, 64] {
+                draw_gauss_points_hex(ng, &format!("/tmp/gemlab/gauss_points_hex_{}.svg", ng));
+            }
         }
     }
-    */
 }

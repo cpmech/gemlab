@@ -110,7 +110,57 @@ impl Triangulation {
 mod tests {
     use super::Triangulation;
     use crate::mesh::Samples;
-    use plotpy::{Canvas, Plot};
+    use crate::mesh::{Camera3D, Canvas, Colour, Layout, Stroke};
+
+    fn bounds_2d(xx: &[f64], yy: &[f64]) -> (f64, f64, f64, f64) {
+        let mut xmin = f64::MAX;
+        let mut xmax = f64::MIN;
+        let mut ymin = f64::MAX;
+        let mut ymax = f64::MIN;
+        for i in 0..xx.len() {
+            xmin = xmin.min(xx[i]);
+            xmax = xmax.max(xx[i]);
+            ymin = ymin.min(yy[i]);
+            ymax = ymax.max(yy[i]);
+        }
+        let dx = (xmax - xmin).max(1.0);
+        let dy = (ymax - ymin).max(1.0);
+        (xmin - 0.1 * dx, xmax + 0.1 * dx, ymin - 0.1 * dy, ymax + 0.1 * dy)
+    }
+
+    fn draw_triangles_2d(filename: &str, xx: &[f64], yy: &[f64], triangles: &[Vec<usize>]) {
+        let mut canvas = Canvas::new(600.0, 600.0);
+        let layout = Layout::new((600.0, 600.0), bounds_2d(xx, yy), false);
+        let stroke = Stroke {
+            width: 1.0,
+            colour: Colour::new(0xfc, 0xb8, 0x27),
+            dash: None,
+        };
+        let fill = Colour::new(0xfe, 0xfd, 0xdc);
+        for tri in triangles {
+            let points: Vec<[f64; 2]> = tri.iter().map(|&m| layout.map([xx[m], yy[m]])).collect();
+            canvas.polygon(&points, &stroke, Some(fill));
+        }
+        canvas.save(std::path::Path::new(filename)).unwrap();
+    }
+
+    fn draw_triangles_3d(filename: &str, xx: &[f64], yy: &[f64], zz: &[f64], triangles: &[Vec<usize>]) {
+        let points: Vec<[f64; 3]> = (0..xx.len()).map(|i| [xx[i], yy[i], zz[i]]).collect();
+        let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
+        camera.fit_to_canvas(&points, 600.0, 600.0, 36.0, false, 0.1);
+        let mut canvas = Canvas::new(600.0, 600.0);
+        let stroke = Stroke {
+            width: 1.0,
+            colour: Colour::new(0xfc, 0xb8, 0x27),
+            dash: None,
+        };
+        let fill = Colour::new(0xfe, 0xfd, 0xdc);
+        for tri in triangles {
+            let points: Vec<[f64; 2]> = tri.iter().map(|&m| camera.map([xx[m], yy[m], zz[m]])).collect();
+            canvas.polygon(&points, &stroke, Some(fill));
+        }
+        canvas.save(std::path::Path::new(filename)).unwrap();
+    }
 
     const SAVE_FIGURE: bool = false;
 
@@ -120,13 +170,12 @@ mod tests {
         let surface: Vec<_> = mesh.cells.iter().collect();
         let res = Triangulation::from_surface(&mesh, &surface);
         if SAVE_FIGURE {
-            let mut canvas = Canvas::new();
-            canvas.draw_triangles(&res.xx, &res.yy, &res.triangles);
-            let mut plot = Plot::new();
-            plot.add(&canvas)
-                .set_equal_axes(true)
-                .save("/tmp/gemlab/triangulate_surface_works_1.svg")
-                .unwrap();
+            draw_triangles_2d(
+                "/tmp/gemlab/triangulate_surface_works_1.svg",
+                &res.xx,
+                &res.yy,
+                &res.triangles,
+            );
         }
         assert_eq!(res.xx.len(), 4);
         assert_eq!(res.yy.len(), 4);
@@ -140,13 +189,12 @@ mod tests {
         let surface: Vec<_> = mesh.cells.iter().collect();
         let res = Triangulation::from_surface(&mesh, &surface);
         if SAVE_FIGURE {
-            let mut canvas = Canvas::new();
-            canvas.draw_triangles(&res.xx, &res.yy, &res.triangles);
-            let mut plot = Plot::new();
-            plot.add(&canvas)
-                .set_equal_axes(true)
-                .save("/tmp/gemlab/triangulate_surface_works_2.svg")
-                .unwrap();
+            draw_triangles_2d(
+                "/tmp/gemlab/triangulate_surface_works_2.svg",
+                &res.xx,
+                &res.yy,
+                &res.triangles,
+            );
         }
         let npoint = mesh.points.len() + 1; // extra point at the center of Qua8
         assert_eq!(res.xx.len(), npoint);
@@ -161,15 +209,13 @@ mod tests {
         let surface: Vec<_> = mesh.cells.iter().collect();
         let res = Triangulation::from_surface(&mesh, &surface);
         if SAVE_FIGURE {
-            let mut canvas = Canvas::new();
-            canvas.draw_triangles_3d(&res.xx, &res.yy, &res.zz, &res.triangles);
-            let mut plot = Plot::new();
-            plot.add(&canvas)
-                .set_equal_axes(true)
-                .set_camera(30.0, 90.0)
-                .set_figure_size_points(600.0, 600.0)
-                .save("/tmp/gemlab/triangulate_surface_works_3.svg")
-                .unwrap();
+            draw_triangles_3d(
+                "/tmp/gemlab/triangulate_surface_works_3.svg",
+                &res.xx,
+                &res.yy,
+                &res.zz,
+                &res.triangles,
+            );
         }
         let npoint = mesh.points.len() + 1; // extra point at the center of Qua8
         assert_eq!(res.xx.len(), npoint);
@@ -184,13 +230,12 @@ mod tests {
         let surface: Vec<_> = mesh.cells.iter().collect();
         let res = Triangulation::from_surface(&mesh, &surface);
         if SAVE_FIGURE {
-            let mut canvas = Canvas::new();
-            canvas.draw_triangles(&res.xx, &res.yy, &res.triangles);
-            let mut plot = Plot::new();
-            plot.add(&canvas)
-                .set_equal_axes(true)
-                .save("/tmp/gemlab/triangulate_surface_works_4.svg")
-                .unwrap();
+            draw_triangles_2d(
+                "/tmp/gemlab/triangulate_surface_works_4.svg",
+                &res.xx,
+                &res.yy,
+                &res.triangles,
+            );
         }
         let ncell = 4;
         let ntriangle = ncell * 18; // 4 Qua12, each triangulated into 2*9 triangles

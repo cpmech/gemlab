@@ -805,9 +805,8 @@ impl Unstructured {
 mod tests {
     use super::*;
     use crate::geometry::point_point_distance;
-    use crate::mesh::{At, Draw, Features, Samples};
+    use crate::mesh::{At, Camera3D, Canvas, Colour, Draw, Features, Samples, Stroke};
     use crate::util::any_x;
-    use plotpy::Surface;
     use russell_lab::approx_eq;
     use serial_test::serial; // because the trigen/tetgen C libraries are not thread-safe
 
@@ -837,8 +836,7 @@ mod tests {
             .show_cell_marker(true)
             .show_point_marker(true)
             .show_edge_markers(true)
-            .show_face_markers(true)
-            .set_view_flag(false);
+            .show_face_markers(true);
         if larger {
             draw.set_size(800.0, 800.0);
         } else {
@@ -1505,27 +1503,47 @@ mod tests {
         )
     }
 
-    fn draw_ring_3d_with_cylin(mesh: &Mesh, filename: &str) {
-        let mut cylin_in = Surface::new();
-        let mut cylin_out = Surface::new();
-        cylin_in.set_surf_color("#ff000020");
-        cylin_out.set_surf_color("#ff000020");
-        cylin_in
-            .draw_cylinder(&[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], RMIN, 5, 81)
-            .unwrap();
-        cylin_out
-            .draw_cylinder(&[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], RMAX, 5, 81)
-            .unwrap();
-
-        let mut draw = Draw::new();
-        draw.set_size(800.0, 800.0).show_point_ids(true).show_point_dots(true);
-        draw.extra(|plot, before| {
-            if before {
-                plot.add(&cylin_in).add(&cylin_out);
+    fn draw_cylinder_test(canvas: &mut Canvas, camera: &Camera3D, a: [f64; 3], b: [f64; 3], radius: f64) {
+        const NSEG: usize = 48;
+        let stroke = Stroke {
+            width: 1.0,
+            colour: Colour::new(0xff, 0x00, 0x00),
+            dash: None,
+        };
+        let z = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let length = f64::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+        if length <= 0.0 {
+            return;
+        }
+        for centre in [a, b] {
+            let mut points = Vec::with_capacity(NSEG + 1);
+            for k in 0..=NSEG {
+                let angle = 2.0 * std::f64::consts::PI * (k as f64) / (NSEG as f64);
+                let (sin, cos) = angle.sin_cos();
+                points.push(camera.map([centre[0] + radius * cos, centre[1] + radius * sin, centre[2]]));
             }
-        })
-        .all(mesh, filename)
-        .unwrap();
+            canvas.polyline(&points, &stroke);
+        }
+        for k in 0..4 {
+            let angle = 0.5 * std::f64::consts::PI * (k as f64);
+            let (sin, cos) = angle.sin_cos();
+            let p0 = [a[0] + radius * cos, a[1] + radius * sin, a[2]];
+            let p1 = [b[0] + radius * cos, b[1] + radius * sin, b[2]];
+            canvas.line(camera.map(p0), camera.map(p1), &stroke);
+        }
+    }
+
+    fn draw_ring_3d_with_cylin(mesh: &Mesh, filename: &str) {
+        let mut draw = Draw::new();
+        draw.set_size(800.0, 800.0)
+            .show_point_ids(true)
+            .show_point_dots(true)
+            .set_annotation_3d(|canvas, camera| {
+                draw_cylinder_test(canvas, camera, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], RMIN);
+                draw_cylinder_test(canvas, camera, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], RMAX);
+            })
+            .all(mesh, filename)
+            .unwrap();
     }
 
     #[test]

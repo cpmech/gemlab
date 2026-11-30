@@ -1144,9 +1144,8 @@ mod tests {
     use super::Structured;
     use crate::geometry::point_point_distance;
     use crate::graph::GraphUnd;
-    use crate::mesh::{Blocks2d, Blocks3d, Constraint2d, Constraint3d, Draw, Mesh};
+    use crate::mesh::{Blocks2d, Blocks3d, Colour, Constraint2d, Constraint3d, Draw, Mesh, Stroke};
     use crate::shapes::GeoKind;
-    use plotpy::{Canvas, Surface};
     use russell_lab::{approx_eq, array_approx_eq};
 
     const SAVE_FIGURE: bool = false;
@@ -1223,16 +1222,9 @@ mod tests {
                 .show_cell_ids(true)
                 .show_cell_marker(true)
                 .show_edge_markers(true);
-            draw.extra(|plot, before| {
-                if before {
-                    let mut canvas = Canvas::new();
-                    canvas.set_face_color("None").set_edge_color("black");
-                    canvas.draw_circle(w + m, l, r);
-                    plot.add(&canvas);
-                } else {
-                    plot.set_range(-0.5, 4.0, -0.5, 1.5)
-                        .set_figure_size_points(800.0, 300.0);
-                }
+            draw.set_size(800.0, 300.0).set_annotation(|canvas, layout| {
+                let stroke = Stroke::hairline();
+                canvas.circle(layout.map([w + m, l]), r * layout.scale(), &stroke, None);
             });
             draw.all(&mesh, "/tmp/gemlab/test_from_blocks_2d.svg").unwrap();
         }
@@ -1263,7 +1255,6 @@ mod tests {
                 .show_cell_ids(true)
                 .show_cell_marker(true)
                 .show_edge_markers(true)
-                .set_view_flag(false)
                 .set_size(600.0, 600.0);
             draw.all(&mesh, "/tmp/gemlab/test_from_blocks_2d_2.svg").unwrap();
         }
@@ -1353,17 +1344,30 @@ mod tests {
                 .show_point_marker(true)
                 .show_cell_ids(true)
                 .show_cell_marker(true);
-            draw.extra(|plot, before| {
-                if before {
-                    let mut canvas = Surface::new();
-                    canvas.set_surf_color("#d68b1384");
-                    let xc = w + m;
-                    let yc = l;
-                    canvas.draw_cylinder(&[xc, yc, 0.0], &[xc, yc, 1.0], r, 1, 32).unwrap();
-                    plot.add(&canvas);
-                } else {
-                    // plot.set_range(-0.5, 4.0, -0.5, 1.5)
-                    plot.set_figure_size_points(1000.0, 1000.0);
+            draw.set_size(1000.0, 1000.0).set_annotation_3d(|canvas, camera| {
+                let stroke = Stroke {
+                    width: 1.0,
+                    colour: Colour::new(0xd6, 0x8b, 0x13),
+                    dash: None,
+                };
+                const NSEG: usize = 32;
+                let xc = w + m;
+                let yc = l;
+                for z in [0.0, 1.0] {
+                    let mut points = Vec::with_capacity(NSEG + 1);
+                    for k in 0..=NSEG {
+                        let angle = 2.0 * std::f64::consts::PI * (k as f64) / (NSEG as f64);
+                        let (sin, cos) = angle.sin_cos();
+                        points.push(camera.map([xc + r * cos, yc + r * sin, z]));
+                    }
+                    canvas.polyline(&points, &stroke);
+                }
+                for k in 0..4 {
+                    let angle = 0.5 * std::f64::consts::PI * (k as f64);
+                    let (sin, cos) = angle.sin_cos();
+                    let p0 = camera.map([xc + r * cos, yc + r * sin, 0.0]);
+                    let p1 = camera.map([xc + r * cos, yc + r * sin, 1.0]);
+                    canvas.line(p0, p1, &stroke);
                 }
             });
             draw.all(&mesh, "/tmp/gemlab/test_from_blocks_3d.svg").unwrap();

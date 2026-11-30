@@ -1,7 +1,8 @@
 #[cfg(test)]
 pub mod aux {
+    use crate::mesh::canvas2d::parse_colour;
+    use crate::mesh::{Canvas, Colour, Layout, Stroke};
     use crate::shapes::{GeoKind, Scratchpad};
-    use plotpy::{Canvas, Curve, Plot};
     use russell_lab::generate2d;
     use russell_lab::math::PI;
     use russell_tensor::Tensor1;
@@ -174,57 +175,75 @@ pub mod aux {
 
     // ------ internal functions for testing ----------------------------------------------------------
 
-    /// Generates the Canvas for the mapping used in tests
-    pub fn gen_canvas_mapping() -> Canvas {
-        let mut canvas = Canvas::new();
-        let color = "#bfbfbf";
-        canvas
-            .set_face_color("None")
-            .set_edge_color(color)
-            .set_line_width(2.0)
-            .draw_circle(0.0, 0.0, RMIN);
-        canvas.draw_circle(0.0, 0.0, RMAX);
-        canvas.set_edge_color(color).set_line_width(2.0);
-        canvas.draw_polyline(&[[0.0, 0.0], [RMAX * f64::cos(AMIN), RMAX * f64::sin(AMIN)]], false);
-        canvas.draw_polyline(&[[0.0, 0.0], [RMAX * f64::cos(AMAX), RMAX * f64::sin(AMAX)]], false);
-        canvas
-    }
-
     /// Draws the points in the natural (right) and real (left) spaces
-    pub fn draw_point_coords_2d(ksi_min: f64, ksi_del: f64) -> Plot {
+    pub fn draw_point_coords_2d(ksi_min: f64, ksi_del: f64, filename: &str) {
         const N: usize = 11;
-        let mut natural_space = Curve::new();
-        natural_space.set_line_style("None").set_marker_style("o");
-        let mut real_space = Curve::new();
-        real_space.set_line_style("None").set_marker_style("o");
         let ksi_max = ksi_min + ksi_del;
         let (ksi_0, ksi_1) = generate2d(ksi_min, ksi_max, ksi_min, ksi_max, N, N);
         let mut x = Tensor1::new();
-        natural_space.points_begin();
-        real_space.points_begin();
-        for i in 0..N {
-            for j in 0..N {
-                natural_space.points_add(ksi_0.get(i, j), ksi_1.get(i, j));
-                map_point_coords(&mut x, &[ksi_0.get(i, j), ksi_1.get(i, j)], ksi_min, ksi_del);
-                real_space.points_add(x.get(0), x.get(1));
+
+        // page split: real space on the left, natural space on the right
+        let mut canvas = Canvas::new(1000.0, 600.0);
+        let real = Layout::new((480.0, 540.0), (-0.1, RMAX + 0.1, -0.1, RMAX + 0.1), false);
+        let natural = Layout::new(
+            (480.0, 540.0),
+            (ksi_min - 0.1, ksi_max + 0.1, ksi_min - 0.1, ksi_max + 0.1),
+            false,
+        );
+
+        canvas.group(Some(figsvg::Transform::translate(10.0, 30.0)), None, |c| {
+            let grey = Stroke {
+                width: 2.0,
+                colour: parse_colour("#bfbfbf"),
+                dash: None,
+            };
+            c.circle(real.map([0.0, 0.0]), RMIN * real.scale(), &grey, None);
+            c.circle(real.map([0.0, 0.0]), RMAX * real.scale(), &grey, None);
+            c.line(
+                real.map([0.0, 0.0]),
+                real.map([RMAX * f64::cos(AMIN), RMAX * f64::sin(AMIN)]),
+                &grey,
+            );
+            c.line(
+                real.map([0.0, 0.0]),
+                real.map([RMAX * f64::cos(AMAX), RMAX * f64::sin(AMAX)]),
+                &grey,
+            );
+            for i in 0..N {
+                for j in 0..N {
+                    map_point_coords(&mut x, &[ksi_0.get(i, j), ksi_1.get(i, j)], ksi_min, ksi_del);
+                    c.circle(
+                        real.map([x.get(0), x.get(1)]),
+                        2.5,
+                        &Stroke::hairline(),
+                        Some(Colour::BLACK),
+                    );
+                }
             }
-        }
-        natural_space.points_end();
-        real_space.points_end();
-        let mut plot = Plot::new();
-        plot.set_subplot(1, 2, 1)
-            .add(&real_space)
-            .add(&gen_canvas_mapping())
-            .set_equal_axes(true)
-            .set_range(-0.1, RMAX + 0.1, -0.1, RMAX + 0.1)
-            .set_ticks_x(1.0, 0.0, "")
-            .set_ticks_y(1.0, 0.0, "")
-            .grid_and_labels("x", "y");
-        plot.set_subplot(1, 2, 2)
-            .add(&natural_space)
-            .set_equal_axes(true)
-            .set_labels("ξ0", "ξ1");
-        plot
+            c.text("x", [240.0, 560.0], 12.0, figsvg::Anchor::MiddleBaseline, Colour::BLACK);
+        });
+
+        canvas.group(Some(figsvg::Transform::translate(510.0, 30.0)), None, |c| {
+            for i in 0..N {
+                for j in 0..N {
+                    c.circle(
+                        natural.map([ksi_0.get(i, j), ksi_1.get(i, j)]),
+                        2.5,
+                        &Stroke::hairline(),
+                        Some(Colour::BLACK),
+                    );
+                }
+            }
+            c.text(
+                "\u{3be}0",
+                [240.0, 560.0],
+                12.0,
+                figsvg::Anchor::MiddleBaseline,
+                Colour::BLACK,
+            );
+        });
+
+        canvas.save(std::path::Path::new(filename)).unwrap();
     }
 }
 
@@ -245,11 +264,13 @@ mod tests {
     #[test]
     #[allow(unused_variables, unused_mut)]
     fn draw_point_coords_2d_works() {
-        let mut plot = draw_point_coords_2d(0.0, 1.0);
+        let path = std::env::temp_dir().join(format!("gemlab_draw_point_coords_{}.svg", std::process::id()));
+        draw_point_coords_2d(0.0, 1.0, path.to_str().unwrap());
+        let svg = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(svg.contains("<circle"));
         if SAVE_FIGURE {
-            plot.set_figure_size_points(1000.0, 600.0)
-                .save("/tmp/gemlab/test_draw_point_coords_2d.svg")
-                .unwrap();
+            draw_point_coords_2d(0.0, 1.0, "/tmp/gemlab/test_draw_point_coords_2d.svg");
         }
     }
 

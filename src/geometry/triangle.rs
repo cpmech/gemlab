@@ -46,39 +46,48 @@ pub fn in_triangle(zeta: &[f64]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{in_triangle, triangle_coords};
-    use plotpy::{Canvas, Plot, PolyCode, Text};
+    use crate::mesh::{Canvas, Colour, Layout, Stroke};
 
-    fn draw_triangles(plot: &mut Plot, triangles: &[[[f64; 2]; 3]]) {
-        let mut ids = Text::new();
-        let mut canvas = Canvas::new();
-        canvas.set_face_color("#fefddc80").set_edge_color("#fcb827");
-        for t in 0..triangles.len() {
-            let (mut xc, mut yc) = (0.0, 0.0);
-            canvas.polycurve_begin();
-            for m in 0..3 {
-                let code = if m == 0 { PolyCode::MoveTo } else { PolyCode::LineTo };
-                canvas.polycurve_add(triangles[t][m][0], triangles[t][m][1], code);
-                xc += triangles[t][m][0];
-                yc += triangles[t][m][1];
+    /// Draws filled triangles with their ids and writes the SVG file
+    fn draw_triangles(filename: &str, triangles: &[[[f64; 2]; 3]]) {
+        let mut canvas = Canvas::new(600.0, 600.0);
+        let layout = Layout::new((600.0, 600.0), (-0.1, 1.1, -0.1, 1.1), false);
+        let stroke = Stroke {
+            width: 1.0,
+            colour: Colour::new(0xfc, 0xb8, 0x27),
+            dash: None,
+        };
+        let fill = Colour::new(0xfe, 0xfd, 0xdc);
+        for (t, triangle) in triangles.iter().enumerate() {
+            let points: Vec<[f64; 2]> = triangle.iter().map(|p| layout.map(*p)).collect();
+            canvas.polygon(&points, &stroke, Some(fill));
+            let mut centre = [0.0; 2];
+            for p in &points {
+                centre[0] += p[0] / 3.0;
+                centre[1] += p[1] / 3.0;
             }
-            canvas.polycurve_end(true);
-            xc /= 3.0;
-            yc /= 3.0;
-            ids.draw(xc, yc, format!("{}", t).as_str());
+            canvas.text(
+                &format!("{t}"),
+                centre,
+                10.0,
+                figsvg::Anchor::MiddleBaseline,
+                Colour::BLACK,
+            );
         }
-        plot.add(&canvas).add(&ids);
+        canvas.save(std::path::Path::new(filename)).unwrap();
     }
 
     #[test]
     fn draw_triangles_works() {
-        let mut plot = Plot::new();
         const T: [[[f64; 2]; 3]; 1] = [[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]];
-        draw_triangles(&mut plot, &T);
-        // if false {
-        //     plot.set_equal_axes(true)
-        //         .save("/tmp/gemlab/draw_triangles_works.svg")
-        //         .unwrap();
-        // }
+        let path = std::env::temp_dir().join(format!("gemlab_draw_triangles_{}.svg", std::process::id()));
+        draw_triangles(path.to_str().unwrap(), &T);
+        let svg = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(svg.contains("<polygon"));
+        assert!(svg.contains("fill=\"#fefddc\""));
+        assert!(svg.contains("stroke=\"#fcb827\""));
+        assert!(svg.contains(">0</text>"));
     }
 
     #[test]
@@ -155,16 +164,7 @@ mod tests {
         triangle_coords(&mut zeta, &T[8][0], &T[8][1], &T[8][2], &[0.7, 0.7]);
         assert!(in_triangle(&zeta));
         // if false {
-        //     let mut plot = Plot::new();
-        //     draw_triangles(&mut plot, &T);
-        //     plot.grid_and_labels("x", "y")
-        //         .set_range(0.0, 1.0, 0.0, 1.0)
-        //         .set_ticks_x(0.1, 0.5, "")
-        //         .set_ticks_y(0.1, 0.5, "")
-        //         .set_equal_axes(true)
-        //         .set_figure_size_points(600.0, 600.0)
-        //         .save("/tmp/gemlab/test_is_point_inside_triangle_2.svg")
-        //         .unwrap();
+        //     draw_triangles("/tmp/gemlab/test_is_point_inside_triangle_2.svg", &T);
         // }
     }
 }

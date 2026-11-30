@@ -718,9 +718,9 @@ const TR_PINV_HXI_HEX_LEGENDRE_64: [[f64; 4]; 64] = [
 mod tests {
     use super::get_extrap_matrix;
     use crate::integ::Gauss;
+    use crate::mesh::{Camera3D, Canvas, Colour, Stroke};
     use crate::recovery::{get_interp_matrix, get_points_coords};
     use crate::shapes::{GeoClass, GeoKind, Scratchpad};
-    use plotpy::{generate3d, Plot, Surface};
     use russell_lab::math::PI;
     use russell_lab::{
         approx_eq, mat_approx_eq, mat_pseudo_inverse, mat_vec_mul, vec_approx_eq, vec_inner, Matrix, Vector,
@@ -786,6 +786,73 @@ mod tests {
             pad.draw_shape_simple("/tmp/gemlab/gen_qua8.svg").unwrap();
         }
         pad
+    }
+
+    /// Draws two side-by-side wireframe surfaces of the extrapolated field
+    fn draw_extrap_surfaces(
+        filename: &str,
+        pad: &mut Scratchpad,
+        u_nodal: &Vector,
+        u_nodal_unc: &Vector,
+        zmin: f64,
+        zmax: f64,
+    ) {
+        const N: usize = 21;
+        let mut grid = |u: &Vector| -> Vec<[f64; 3]> {
+            let mut points = Vec::with_capacity(N * N);
+            for i in 0..N {
+                for j in 0..N {
+                    let r = -1.0 + 2.0 * (i as f64) / ((N - 1) as f64);
+                    let s = -1.0 + 2.0 * (j as f64) / ((N - 1) as f64);
+                    pad.calc_interp(&[r, s]);
+                    points.push([r, s, vec_inner(&pad.interp, u)]);
+                }
+            }
+            points
+        };
+        let corrected = grid(u_nodal);
+        let uncorrected = grid(u_nodal_unc);
+
+        let mut canvas = Canvas::new(600.0, 400.0);
+        let stroke = Stroke {
+            width: 0.3,
+            colour: Colour::new(0x1f, 0x77, 0xb4),
+            dash: None,
+        };
+        for (panel, points) in [(0usize, &corrected), (1usize, &uncorrected)] {
+            let mut camera = Camera3D::new(30.0, 15.0);
+            let mut fit_points = points.clone();
+            fit_points.push([-1.0, -1.0, zmin]);
+            fit_points.push([1.0, 1.0, zmax]);
+            camera.fit_to_canvas(&fit_points, 300.0, 340.0, 30.0, false, 0.1);
+            canvas.group(
+                Some(figsvg::Transform::translate(300.0 * (panel as f64), 40.0)),
+                None,
+                |c| {
+                    for i in 0..N {
+                        let row: Vec<[f64; 2]> = (0..N).map(|j| camera.map(points[i * N + j])).collect();
+                        c.polyline(&row, &stroke);
+                    }
+                    for j in 0..N {
+                        let column: Vec<[f64; 2]> = (0..N).map(|i| camera.map(points[i * N + j])).collect();
+                        c.polyline(&column, &stroke);
+                    }
+                },
+            );
+            let title = if panel == 0 {
+                "Corrected E matrix"
+            } else {
+                "Uncorrected E matrix"
+            };
+            canvas.text(
+                title,
+                [150.0 + 300.0 * (panel as f64), 20.0],
+                12.0,
+                figsvg::Anchor::MiddleBaseline,
+                Colour::BLACK,
+            );
+        }
+        canvas.save(std::path::Path::new(filename)).unwrap();
     }
 
     fn do_interpolate(pad: &mut Scratchpad, u_nodal: &Vector, gauss: &Gauss) -> Vector {
@@ -899,46 +966,14 @@ mod tests {
         if SAVE_FIGURE {
             let ee_uncorrected = calc_uncorrected_extrap_matrix(&mut pad, &gauss);
             let u_nodal_unc = do_extrapolate(&ee_uncorrected, &u_point);
-
-            let n = 21;
-            let (rr, ss, uu) = generate3d(-1.0, 1.0, -1.0, 1.0, n, n, |r, s| {
-                pad.calc_interp(&[r, s]);
-                vec_inner(&pad.interp, &u_nodal)
-            });
-            let (rr_unc, ss_unc, uu_unc) = generate3d(-1.0, 1.0, -1.0, 1.0, n, n, |r, s| {
-                pad.calc_interp(&[r, s]);
-                vec_inner(&pad.interp, &u_nodal_unc)
-            });
-
-            let mut surface = Surface::new();
-            surface
-                .set_with_surface(false)
-                .set_with_wireframe(true)
-                .set_wire_line_width(0.3)
-                .draw(&rr, &ss, &uu);
-            let mut surface_unc = Surface::new();
-
-            surface_unc
-                .set_with_surface(false)
-                .set_with_wireframe(true)
-                .set_wire_line_width(0.3)
-                .draw(&rr_unc, &ss_unc, &uu_unc);
-
-            let mut plot = Plot::new();
-            plot.set_subplot_3d(1, 2, 1)
-                .set_title("Corrected E matrix")
-                .set_labels_3d("r", "s", "U")
-                .set_zrange(-0.09, 0.7)
-                .add(&surface)
-                .set_subplot_3d(1, 2, 2)
-                .set_title("Uncorrected E matrix")
-                .set_labels_3d("r", "s", "U")
-                .set_zrange(-0.09, 0.7)
-                .add(&surface_unc)
-                .set_save_pad_inches(0.25)
-                .set_figure_size_points(600.0, 400.0)
-                .save("/tmp/gemlab/test_durand_farias_example1.svg")
-                .unwrap();
+            draw_extrap_surfaces(
+                "/tmp/gemlab/test_durand_farias_example1.svg",
+                &mut pad,
+                &u_nodal,
+                &u_nodal_unc,
+                -0.09,
+                0.7,
+            );
         }
     }
 
@@ -971,46 +1006,14 @@ mod tests {
         if SAVE_FIGURE {
             let ee_uncorrected = calc_uncorrected_extrap_matrix(&mut pad, &gauss);
             let u_nodal_unc = do_extrapolate(&ee_uncorrected, &u_point);
-
-            let n = 21;
-            let (rr, ss, uu) = generate3d(-1.0, 1.0, -1.0, 1.0, n, n, |r, s| {
-                pad.calc_interp(&[r, s]);
-                vec_inner(&pad.interp, &u_nodal)
-            });
-            let (rr_unc, ss_unc, uu_unc) = generate3d(-1.0, 1.0, -1.0, 1.0, n, n, |r, s| {
-                pad.calc_interp(&[r, s]);
-                vec_inner(&pad.interp, &u_nodal_unc)
-            });
-
-            let mut surface = Surface::new();
-            surface
-                .set_with_surface(false)
-                .set_with_wireframe(true)
-                .set_wire_line_width(0.3)
-                .draw(&rr, &ss, &uu);
-            let mut surface_unc = Surface::new();
-
-            surface_unc
-                .set_with_surface(false)
-                .set_with_wireframe(true)
-                .set_wire_line_width(0.3)
-                .draw(&rr_unc, &ss_unc, &uu_unc);
-
-            let mut plot = Plot::new();
-            plot.set_subplot_3d(1, 2, 1)
-                .set_title("Corrected E matrix")
-                .set_labels_3d("r", "s", "U")
-                .set_zrange(-1.0, 1.0)
-                .add(&surface)
-                .set_subplot_3d(1, 2, 2)
-                .set_title("Uncorrected E matrix")
-                .set_labels_3d("r", "s", "U")
-                .set_zrange(-1.0, 1.0)
-                .add(&surface_unc)
-                .set_save_pad_inches(0.25)
-                .set_figure_size_points(600.0, 400.0)
-                .save("/tmp/gemlab/test_durand_farias_example2.svg")
-                .unwrap();
+            draw_extrap_surfaces(
+                "/tmp/gemlab/test_durand_farias_example2.svg",
+                &mut pad,
+                &u_nodal,
+                &u_nodal_unc,
+                -1.0,
+                1.0,
+            );
         }
     }
 
