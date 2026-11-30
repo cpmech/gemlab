@@ -1829,6 +1829,7 @@ mod tests {
     fn draw_2d_diagnostic_frame_and_annotation_work() {
         let mesh = Samples::two_qua4();
         let path = std::env::temp_dir().join("gemlab_draw_diagnostic.svg");
+        let annotation = std::cell::Cell::new([f64::NAN, f64::NAN]);
         let mut draw = Draw::new();
         draw.set_style_2d(Style2D::Diagnostic)
             .show_cell_ids(true)
@@ -1836,6 +1837,7 @@ mod tests {
             .show_point_dots(true)
             .set_annotation(|canvas, layout| {
                 let at = layout.map([0.5, 0.5]);
+                annotation.set(at);
                 canvas.circle(at, 1.0, &figsvg::Stroke::hairline(), None);
             })
             .all(&mesh, &path)
@@ -1843,8 +1845,14 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("<rect"));
         assert!(text.contains("font-size=\"8\""));
-        assert!(text.contains("<circle"));
         assert!(text.contains("fill=\"#e3f3ff\""));
+        let at = annotation.get();
+        let circle = format!(
+            "<circle cx=\"{}\" cy=\"{}\"",
+            super::canvas2d::number(at[0]),
+            super::canvas2d::number(at[1])
+        );
+        assert!(text.contains(&circle), "the annotation circle center {at:?} is missing");
         let _ = std::fs::remove_file(path);
 
         let path = std::env::temp_dir().join("gemlab_draw_diagnostic_hidden.svg");

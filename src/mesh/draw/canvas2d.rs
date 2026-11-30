@@ -24,7 +24,10 @@ pub(crate) struct Edge2D {
     /// Geometry kind of the edge.
     pub kind: GeoKind,
 
-    /// Full control-node set in ascending order.
+    /// Full control-node set in ascending order; used only for deduplication.
+    pub key: Vec<usize>,
+
+    /// Control nodes in the edge's own order (endpoints first); used for drawing.
     pub points: Vec<usize>,
 
     /// Number of adjacent 2D cells.
@@ -38,26 +41,55 @@ impl Edge2D {
     }
 }
 
-/// Returns each geometric edge once, sorted by its full control-node set.
+/// Returns each geometric edge once, ordered by its sorted control-node set.
 ///
 /// Edges are keyed by the sorted control nodes, so cell order and edge
 /// direction do not matter. A single adjacent cell makes the edge a boundary
 /// edge; two or more cells make it an interior edge.
+///
+/// The `points` keep the edge order (the two endpoints first, as read by
+/// [curve_commands]) and are canonicalized by [canonical_edge_order], so the
+/// result does not depend on which of the cells sharing an edge is seen first.
 pub(crate) fn deduplicated_edges(mesh: &Mesh) -> Vec<Edge2D> {
     let features = Features::new(mesh, true);
     let mut set: BTreeMap<Vec<usize>, Edge2D> = BTreeMap::new();
-    for (key, edge) in &features.edges {
+    for (edge_key, edge) in &features.edges {
         let mut points = edge.points.clone();
-        points.sort_unstable();
-        let cell_count = features.all_2d_edges.get(key).map_or(0, |cells| cells.len());
+        canonical_edge_order(&mut points);
+        let mut key = points.clone();
+        key.sort_unstable();
+        let cell_count = features.all_2d_edges.get(edge_key).map_or(0, |cells| cells.len());
         let item = Edge2D {
             kind: edge.kind,
-            points: points.clone(),
+            key,
+            points,
             cell_count,
         };
-        set.insert(points, item);
+        set.entry(item.key.clone()).or_insert(item);
     }
     set.into_values().collect()
+}
+
+/// Puts an edge in the canonical order used for drawing.
+///
+/// `Features::edges` is a `HashMap` and the two cells sharing an interior edge
+/// store it in opposite orientations, so the orientation seen first may vary.
+/// The edge is therefore ordered by its two endpoints (`points[0]` and
+/// `points[1]`). Swapping the endpoints reverses the edge, and the interior
+/// nodes are reversed along with them following the `Lin3`, `Lin4`, and `Lin5`
+/// node ordering: a reversed Bézier is the same curve.
+fn canonical_edge_order(points: &mut [usize]) {
+    if points.len() < 2 || points[0] <= points[1] {
+        return;
+    }
+    points.swap(0, 1);
+    match points.len() {
+        // Lin4: (-1, +1, -1/3, +1/3) becomes (+1, -1, +1/3, -1/3)
+        4 => points.swap(2, 3),
+        // Lin5: (-1, +1, 0, -1/2, +1/2) becomes (+1, -1, 0, +1/2, -1/2)
+        5 => points.swap(3, 4),
+        _ => {}
+    }
 }
 
 /// One command of a linear or curved edge path.
@@ -295,7 +327,7 @@ fn interpolate_lin5(points: &[[f64; 2]], r: f64) -> [f64; 2] {
 }
 
 /// Formats a number for SVG path data, trimming trailing zeros.
-fn number(value: f64) -> String {
+pub(super) fn number(value: f64) -> String {
     if !value.is_finite() {
         return "0".to_string();
     }
@@ -317,7 +349,7 @@ fn number(value: f64) -> String {
 mod tests {
     use super::super::viewport::Layout;
     use super::*;
-    use crate::mesh::Samples;
+    use crate::mesh::{Cell, Point, Samples};
     use figsvg::Canvas;
 
     fn page_points(mesh: &Mesh, layout: &Layout, edge: &Edge2D) -> Vec<[f64; 2]> {
@@ -325,6 +357,43 @@ mod tests {
             .iter()
             .map(|&id| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]))
             .collect()
+    }
+
+    fn assert_close(a: [f64; 2], b: [f64; 2]) {
+        assert!(
+            (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9,
+            "expected {b:?}, got {a:?}"
+        );
+    }
+
+    // Returns a single Qua8 cell on the unit square whose bottom mid-side node
+    // has the lowest id and sits below the bottom edge:
+    //
+    //   4---------6---------3
+    //   |                   |
+    //   7                   5
+    //   |                   |
+    //   1----0 (0.5,0.35)---2
+    #[rustfmt::skip]
+    fn adversarial_qua8() -> Mesh {
+        Mesh {
+            ndim: 2,
+            points: vec![
+                Point { id: 0, marker: 0, coords: vec![0.5, 0.35] },
+                Point { id: 1, marker: 0, coords: vec![0.0, 0.0] },
+                Point { id: 2, marker: 0, coords: vec![1.0, 0.0] },
+                Point { id: 3, marker: 0, coords: vec![1.0, 1.0] },
+                Point { id: 4, marker: 0, coords: vec![0.0, 1.0] },
+                Point { id: 5, marker: 0, coords: vec![1.0, 0.5] },
+                Point { id: 6, marker: 0, coords: vec![0.5, 1.0] },
+                Point { id: 7, marker: 0, coords: vec![0.0, 0.5] },
+            ],
+            cells: vec![
+                Cell { id: 0, marker: 1, kind: GeoKind::Qua8, points: vec![1, 2, 3, 4, 0, 5, 6, 7] },
+            ],
+            marked_edges: Vec::new(),
+            marked_faces: Vec::new(),
+        }
     }
 
     #[test]
@@ -453,6 +522,8 @@ mod tests {
         assert_eq!(edges.len(), 7);
         let interior: Vec<_> = edges.iter().filter(|e| !e.is_boundary()).collect();
         assert_eq!(interior.len(), 1);
+        // canonical order: ascending endpoints (the cells store it as [2, 1])
+        assert_eq!(interior[0].key, vec![1, 2]);
         assert_eq!(interior[0].points, vec![1, 2]);
         assert_eq!(interior[0].cell_count, 2);
         assert_eq!(interior[0].kind, GeoKind::Lin2);
@@ -466,6 +537,70 @@ mod tests {
         let svg = canvas.finish();
         assert_eq!(svg.matches("<path").count(), 7);
         assert_eq!(svg.matches("d=\"M ").count(), 7);
+    }
+
+    #[test]
+    fn higher_order_edges_keep_the_edge_order_of_the_control_nodes() {
+        let mesh = adversarial_qua8();
+        let edges = deduplicated_edges(&mesh);
+
+        // one boundary Lin3 edge per side, ordered by the sorted control nodes
+        assert_eq!(edges.len(), 4);
+        for edge in &edges {
+            assert_eq!(edge.kind, GeoKind::Lin3);
+            assert!(edge.is_boundary());
+        }
+        let keys: Vec<_> = edges.iter().map(|e| e.key.clone()).collect();
+        assert_eq!(keys, vec![vec![0, 1, 2], vec![1, 4, 7], vec![2, 3, 5], vec![3, 4, 6]]);
+
+        // bottom edge: the mid-side node 0 comes last, never first
+        assert_eq!(edges[0].points, vec![1, 2, 0]);
+        assert_eq!(edges[1].points, vec![1, 4, 7]);
+        assert_eq!(edges[2].points, vec![2, 3, 5]);
+        assert_eq!(edges[3].points, vec![3, 4, 6]);
+    }
+
+    #[test]
+    fn quadratic_edge_control_passes_through_the_higher_order_node() {
+        let mesh = adversarial_qua8();
+        let edges = deduplicated_edges(&mesh);
+        let bottom = edges.iter().find(|e| e.key == vec![0, 1, 2]).unwrap();
+        assert_eq!(bottom.points, vec![1, 2, 0]);
+
+        // the control point q = (-a - b + 4c) / 2 makes the curve pass through
+        // the mid-side node (0.5, 0.35) at its midpoint
+        let model = [[0.0, 0.0], [1.0, 0.0], [0.5, 0.35]];
+        assert_eq!(
+            curve_commands(&model, GeoKind::Lin3),
+            vec![
+                CurveCommand::Move([0.0, 0.0]),
+                CurveCommand::Quadratic {
+                    ctrl: [0.5, 0.7],
+                    end: [1.0, 0.0],
+                },
+            ]
+        );
+
+        // the same edge at the page coordinates of the layout
+        let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+        let commands = curve_commands(&page_points(&mesh, &layout, bottom), GeoKind::Lin3);
+        assert_eq!(commands.len(), 2);
+        let CurveCommand::Move(start) = commands[0] else {
+            panic!("the first command must be a Move");
+        };
+        let CurveCommand::Quadratic { ctrl, end } = commands[1] else {
+            panic!("the second command must be a Quadratic");
+        };
+        assert_close(start, layout.map([0.0, 0.0]));
+        assert_close(ctrl, layout.map([0.5, 0.7]));
+        assert_close(end, layout.map([1.0, 0.0]));
+
+        // the midpoint of the quadratic is the mid-side node itself
+        let mid = [
+            0.25 * start[0] + 0.5 * ctrl[0] + 0.25 * end[0],
+            0.25 * start[1] + 0.5 * ctrl[1] + 0.25 * end[1],
+        ];
+        assert_close(mid, layout.map([0.5, 0.35]));
     }
 
     #[test]
@@ -489,5 +624,32 @@ mod tests {
         }
         assert!(original.iter().any(|e| e.kind == GeoKind::Lin3));
         assert!(original.iter().any(|e| !e.is_boundary()));
+    }
+
+    #[test]
+    fn cubic_and_quartic_edges_are_canonical_across_cell_order() {
+        // the cells store a shared edge in opposite orientations, including the
+        // interior nodes of Lin4 and Lin5 edges, which must be reversed too
+        let cases = [
+            (Samples::block_2d_four_qua12(), GeoKind::Lin4),
+            (Samples::block_2d_four_qua17(), GeoKind::Lin5),
+        ];
+        for (mesh, kind) in cases {
+            let mut reversed = mesh.clone();
+            reversed.cells.reverse();
+            for (id, cell) in reversed.cells.iter_mut().enumerate() {
+                cell.id = id;
+            }
+            let original = deduplicated_edges(&mesh);
+            let other = deduplicated_edges(&reversed);
+            assert_eq!(original.len(), other.len());
+            for (a, b) in original.iter().zip(other.iter()) {
+                assert_eq!(a.key, b.key);
+                assert_eq!(a.points, b.points, "kind {:?}", a.kind);
+                assert_eq!(a.cell_count, b.cell_count);
+            }
+            assert!(original.iter().any(|e| e.kind == kind));
+            assert!(original.iter().any(|e| !e.is_boundary()));
+        }
     }
 }
