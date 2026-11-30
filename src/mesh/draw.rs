@@ -659,7 +659,8 @@ impl<'a> Draw<'a> {
 
     /// Enables zooming a region of the plot (2D meshes only)
     ///
-    /// **Note:** The figsvg 2D renderer does not honor this setting yet.
+    /// **Note:** The figsvg 2D renderer does not draw the inset yet, so this option
+    /// currently has no effect on 2D output.
     ///
     /// # Input
     ///
@@ -736,6 +737,9 @@ impl<'a> Draw<'a> {
     /// Sets a callback function to perform extra drawing on the zoom area
     ///
     /// Default: `None`
+    ///
+    /// **Note:** The figsvg 2D renderer does not draw the inset yet, so this
+    /// callback currently has no effect on 2D output.
     ///
     /// The function is `|inset| {}` where:
     ///
@@ -1441,6 +1445,7 @@ mod tests {
     use crate::mesh::{Features, Mesh, Samples};
     use md5::{Digest, Md5};
     use plotpy::{Plot, Text};
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     const SAVE_FIGURE: bool = false;
 
@@ -1456,6 +1461,20 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         format!("{:x}", Md5::digest(&bytes))
+    }
+
+    /// Renders a 2D mesh into a uniquely named file in the temporary directory,
+    /// checks that a real SVG was produced, and removes the file
+    fn render_2d_and_check(draw: &mut Draw, mesh: &Mesh, label: &str) {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let filename = format!("gemlab_draw_{}_{}_{}.svg", label, std::process::id(), id);
+        let path = std::env::temp_dir().join(filename);
+        draw.all(mesh, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("<svg"), "the SVG header of {} is missing", label);
+        assert!(text.contains("<path d=\"M "), "the cell paths of {} are missing", label);
+        let _ = std::fs::remove_file(&path);
     }
 
     fn labels_and_caption() -> (Text, Text) {
@@ -1502,9 +1521,8 @@ mod tests {
         // lin cells ---------------------------------------------------------------------------
         let mesh = Samples::lin_cells();
         let mut draw = Draw::new();
-        draw.show_point_dots(true)
-            .all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_1_lin.svg")
-            .unwrap();
+        draw.show_point_dots(true);
+        render_2d_and_check(&mut draw, &mesh, "cells_and_points_lin");
 
         // lin cells in 3d ---------------------------------------------------------------------
         let mesh = Samples::lin_cells_3d();
@@ -1531,16 +1549,14 @@ mod tests {
         // tri cells ---------------------------------------------------------------------------
         let mesh = Samples::tri_cells();
         let mut draw = Draw::new();
-        draw.show_point_dots(true)
-            .all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_2_tri.svg")
-            .unwrap();
+        draw.show_point_dots(true);
+        render_2d_and_check(&mut draw, &mesh, "cells_and_points_tri");
 
         // qua cells ---------------------------------------------------------------------------
         let mesh = Samples::qua_cells();
         let mut draw = Draw::new();
-        draw.show_point_dots(true)
-            .all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_3_qua.svg")
-            .unwrap();
+        draw.show_point_dots(true);
+        render_2d_and_check(&mut draw, &mesh, "cells_and_points_qua");
 
         // tet cells ---------------------------------------------------------------------------
         let mesh = Samples::tet_cells();
@@ -1587,9 +1603,8 @@ mod tests {
         // ring --------------------------------------------------------------------------------
         let mesh = Samples::ring_eight_qua8_rad1_thick1();
         let mut draw = Draw::new();
-        draw.show_point_dots(true)
-            .all(&mesh, "/tmp/gemlab/test_draw_cells_and_points_work_6_ring.svg")
-            .unwrap();
+        draw.show_point_dots(true);
+        render_2d_and_check(&mut draw, &mesh, "cells_and_points_ring");
     }
 
     #[test]
@@ -1605,42 +1620,32 @@ mod tests {
                 let mut text = Text::new();
                 text.draw(0.3, 1.0, "HELLO");
                 inset.add(&text);
-            })
-            .all(&mesh, "/tmp/gemlab/test_draw_works_qua12.svg")
-            .unwrap();
+            });
+        render_2d_and_check(&mut draw, &mesh, "qua12");
     }
 
     #[test]
     fn draw_works_qua16() {
         let mesh = Samples::block_2d_four_qua16();
         let mut draw = Draw::new();
-        draw.show_cell_ids(true)
-            .show_point_ids(true)
-            .show_point_dots(true)
-            .all(&mesh, "/tmp/gemlab/test_draw_works_qua16.svg")
-            .unwrap();
+        draw.show_cell_ids(true).show_point_ids(true).show_point_dots(true);
+        render_2d_and_check(&mut draw, &mesh, "qua16");
     }
 
     #[test]
     fn draw_works_qua17() {
         let mesh = Samples::block_2d_four_qua17();
         let mut draw = Draw::new();
-        draw.show_cell_ids(true)
-            .show_point_ids(true)
-            .show_point_dots(true)
-            .all(&mesh, "/tmp/gemlab/test_draw_works_qua17.svg")
-            .unwrap();
+        draw.show_cell_ids(true).show_point_ids(true).show_point_dots(true);
+        render_2d_and_check(&mut draw, &mesh, "qua17");
     }
 
     #[test]
     fn draw_works_mixed_2d() {
         let mesh = Samples::mixed_shapes_2d();
         let mut draw = Draw::new();
-        draw.show_cell_ids(true)
-            .show_point_ids(true)
-            .show_point_dots(true)
-            .all(&mesh, "/tmp/gemlab/test_draw_works_mixed_2d.svg")
-            .unwrap();
+        draw.show_cell_ids(true).show_point_ids(true).show_point_dots(true);
+        render_2d_and_check(&mut draw, &mesh, "mixed_2d");
     }
 
     #[test]
