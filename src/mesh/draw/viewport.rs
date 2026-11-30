@@ -267,6 +267,18 @@ mod tests {
     }
 
     #[test]
+    fn unequal_exes_uses_independent_scales() {
+        let layout = Layout::new((800.0, 600.0), (0.0, 10.0, 0.0, 1.0), true);
+        close(layout.scale(), 78.4);
+        let a = layout.map([0.0, 0.0]);
+        let b = layout.map([10.0, 1.0]);
+        close(a[0], LAYOUT_MARGIN_PX);
+        close(b[0], 800.0 - LAYOUT_MARGIN_PX);
+        close(a[1], 600.0 - LAYOUT_MARGIN_PX);
+        close(b[1], LAYOUT_MARGIN_PX);
+    }
+
+    #[test]
     fn y_grows_downward_so_the_model_bottom_left_is_the_page_bottom_left() {
         let layout = Layout::new((800.0, 600.0), (0.0, 784.0, 0.0, 584.0), false);
         let bottom_left = layout.map([0.0, 0.0]);
