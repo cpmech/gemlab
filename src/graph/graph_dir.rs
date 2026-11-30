@@ -1,7 +1,7 @@
 use crate::mesh::Layout;
 use crate::StrError;
 use figsvg::annotate::arrow_head;
-use figsvg::{Anchor, Canvas, Colour, Stroke, MEDIUM_PX};
+use figsvg::{Anchor, Canvas, Colour, Stroke, Transform, MEDIUM_PX};
 use russell_lab::AsArray2D;
 use russell_lab::{Matrix, NumMatrix};
 use std::cmp;
@@ -449,7 +449,7 @@ impl GraphDir {
         let stroke_e = Stroke::hairline()
             .with_width(MEDIUM_PX)
             .with_colour(Colour::new(0x47, 0x47, 0x47));
-        let mut edge_labels: Vec<([f64; 2], String)> = Vec::new();
+        let mut edge_labels: Vec<([f64; 2], String, bool)> = Vec::new();
         let nedge = self.edges.nrow();
         for k in 0..nedge {
             let a = &coords[self.edges.get(k, 0)];
@@ -488,7 +488,8 @@ impl GraphDir {
                 if let Some(labels_e) = labels_e.as_ref() {
                     lbl = labels_e.get(&k).unwrap_or(&lbl).to_string();
                 }
-                edge_labels.push((layout.map(xc), lbl));
+                let vertical = show_edge_ids && show_weights && f64::abs(dx[0]) < 1e-3;
+                edge_labels.push((layout.map(xc), lbl, vertical));
             }
         }
 
@@ -505,9 +506,16 @@ impl GraphDir {
             canvas.text(lbl, at, node_label_px, Anchor::MiddleBaseline, Colour::BLACK);
         }
 
-        // edge labels
-        for (at, lbl) in &edge_labels {
-            canvas.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Colour::new(0x00, 0x74, 0xc5));
+        // edge labels: a label carrying both the id and the weight turns with a vertical
+        // edge, rotating about its own anchor point so that it lies along the edge
+        for (at, lbl, vertical) in &edge_labels {
+            if *vertical {
+                canvas.group(Some(Transform::rotate(90.0, at[0], at[1])), None, |c| {
+                    c.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Colour::new(0x00, 0x74, 0xc5));
+                });
+            } else {
+                canvas.text(lbl, *at, 7.0, Anchor::MiddleBaseline, Colour::new(0x00, 0x74, 0xc5));
+            }
         }
 
         // save
@@ -741,6 +749,68 @@ mod tests {
         let _ = std::fs::remove_file(&path_b);
         assert!(bytes_a.starts_with(b"<svg"));
         assert_eq!(bytes_a, bytes_b);
+    }
+
+    #[test]
+    fn draw_rotates_the_label_of_a_vertical_edge() {
+        // a vertical edge (Δx = 0) and a horizontal one, with both the id and the weight shown
+        let mut graph = GraphDir::new(&[[0, 1]]).unwrap();
+        graph.set_weight(0, 10.0);
+        let dir = std::env::temp_dir().join(format!("gemlab_graph_dir_rotate_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vertical_path = dir.join("vertical.svg");
+        let horizontal_path = dir.join("horizontal.svg");
+        let vertical_coords = vec![vec![0.0, 0.0], vec![0.0, 1.0]];
+        let horizontal_coords = vec![vec![0.0, 0.0], vec![1.0, 0.0]];
+        for (path, coords) in [
+            (&vertical_path, &vertical_coords),
+            (&horizontal_path, &horizontal_coords),
+        ] {
+            graph
+                .draw(
+                    path.to_string_lossy().as_ref(),
+                    coords,
+                    true,
+                    true,
+                    Some(1),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap();
+        }
+        let vertical_svg = std::fs::read_to_string(&vertical_path).unwrap();
+        let horizontal_svg = std::fs::read_to_string(&horizontal_path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // the label of the vertical edge turns with it, so it sits inside a 90° rotated group
+        let lbl = ">0| $10.0</text>";
+        let open = vertical_svg
+            .find("<g transform=\"rotate(90 ")
+            .expect("the label of the vertical edge must be rotated");
+        let text = vertical_svg.find(lbl).expect("the vertical edge label is missing");
+        let close = open + vertical_svg[open..].find("</g>").unwrap();
+        assert!(
+            open < text,
+            "the group must open before the label: group at {open}, label at {text}"
+        );
+        assert!(
+            text < close,
+            "the label must sit between the group tags: label at {text}, group closes at {close}"
+        );
+        // the vertical document has a single edge, which explains its single rotated group
+        assert_eq!(vertical_svg.matches("<g transform=\"rotate(90 ").count(), 1);
+
+        // the label of the horizontal edge stays horizontal: no rotated group at all
+        assert!(horizontal_svg.contains(lbl), "the horizontal edge label is missing");
+        assert_eq!(
+            horizontal_svg.matches("<g transform=\"rotate(90 ").count(),
+            0,
+            "the horizontal edge label must not be rotated"
+        );
     }
 
     #[test]
