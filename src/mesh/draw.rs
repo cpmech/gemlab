@@ -5,7 +5,8 @@ pub use canvas2d::Style2D;
 pub use viewport::Layout;
 
 use super::canvas2d::{
-    cell_fill, cell_label, deduplicated_edges, draw_edge, edge_path, lin_cell_stroke, point_dot, point_label,
+    cell_fill, cell_label, deduplicated_edges, draw_edge, draw_frame, edge_path, lin_cell_stroke, point_dot,
+    point_label,
 };
 use super::{Features, Mesh};
 use crate::mesh::Triangulation;
@@ -574,6 +575,8 @@ impl<'a> Draw<'a> {
     }
 
     /// Sets whether to hide the axes (2D or 3D)
+    ///
+    /// In [Style2D::Diagnostic], this also hides the frame and its ticks.
     pub fn set_hide_axes(&mut self, value: bool) -> &mut Self {
         self.hide_axes = value;
         self
@@ -636,7 +639,10 @@ impl<'a> Draw<'a> {
         self
     }
 
-    /// Sets a callback function to perform extra drawing on the plot area
+    /// Sets a callback function to perform extra drawing on the 3D plot area
+    ///
+    /// This callback belongs to the plotpy 3D path; use [set_annotation](Self::set_annotation)
+    /// for the figsvg 2D canvas.
     ///
     /// Default: `None`
     ///
@@ -652,6 +658,8 @@ impl<'a> Draw<'a> {
     }
 
     /// Enables zooming a region of the plot (2D meshes only)
+    ///
+    /// **Note:** The figsvg 2D renderer does not honor this setting yet.
     ///
     /// # Input
     ///
@@ -1298,6 +1306,35 @@ impl<'a> Draw<'a> {
     where
         P: AsRef<OsStr> + ?Sized,
     {
+        if mesh.ndim == 2 {
+            self.reset_canvas_2d(mesh);
+            if self.show_cells {
+                self.cells(mesh)?;
+            }
+            if self.show_cell_ids {
+                self.cell_ids(mesh)?;
+            }
+            if self.show_point_dots {
+                self.point_dots(mesh);
+            }
+            if self.show_point_ids {
+                self.point_ids(mesh);
+            }
+            if self.style_2d == Style2D::Diagnostic && !self.hide_axes {
+                let layout = self.copy_layout_2d();
+                let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+                draw_frame(&layout, canvas);
+            }
+            if let Some(callback) = self.annotation.as_ref() {
+                let canvas = self.canvas_2d.as_mut().expect("the figsvg 2D canvas must exist");
+                let layout = self.layout_2d.as_ref().expect("the figsvg 2D layout must exist");
+                callback(canvas, layout);
+            }
+            let canvas = self.canvas_2d.take().expect("the figsvg 2D canvas must exist");
+            let path = std::path::Path::new(filepath.as_ref());
+            return canvas.save(path).map_err(|_| "cannot save SVG file");
+        }
+
         if let Some(callback) = self.extra.as_ref() {
             callback(&mut self.plot, true);
         }
@@ -1336,21 +1373,10 @@ impl<'a> Draw<'a> {
                 self.boundary_edges_3d(&features);
             }
         }
-        if mesh.ndim == 2 {
-            self.plot.grid_and_labels("x", "y");
-        }
-        if mesh.ndim == 2 {
-            if let Some((xmin, xmax, ymin, ymax)) = self.range_2d {
-                self.plot.set_range(xmin, xmax, ymin, ymax);
-            } else {
-                self.config_plot_range(mesh);
-            }
+        if let Some((xmin, xmax, ymin, ymax, zmin, zmax)) = self.range_3d {
+            self.plot.set_range_3d(xmin, xmax, ymin, ymax, zmin, zmax);
         } else {
-            if let Some((xmin, xmax, ymin, ymax, zmin, zmax)) = self.range_3d {
-                self.plot.set_range_3d(xmin, xmax, ymin, ymax, zmin, zmax);
-            } else {
-                self.config_plot_range(mesh);
-            }
+            self.config_plot_range(mesh);
         }
         if !self.unequal_exes {
             self.plot.set_equal_axes(true);
@@ -1383,16 +1409,14 @@ impl<'a> Draw<'a> {
             }
             self.plot.add(&inset);
         }
-        if mesh.ndim == 3 {
-            self.plot.set_camera(self.camera_elevation, self.camera_azimuth);
-        }
-        if self.hide_3d_grid && mesh.ndim == 3 {
+        self.plot.set_camera(self.camera_elevation, self.camera_azimuth);
+        if self.hide_3d_grid {
             self.plot.set_hide_3d_grid(true);
         }
         if self.hide_axes {
             self.plot.set_hide_axes(true);
         }
-        if self.show_glyph_3d && mesh.ndim == 3 {
+        if self.show_glyph_3d {
             self.canvas_glyph_3d.set_glyph_size(self.glyph_3d_size);
             self.canvas_glyph_3d.draw_glyph_3d(
                 self.glyph_3d_origin[0],
@@ -1857,6 +1881,39 @@ mod tests {
         assert!(draw.show_point_dots);
         assert_eq!(draw.size, Some((800.0, 600.0)));
         assert_eq!(draw.range_2d, Some((-1.0, 1.0, -1.0, 1.0)));
+    }
+
+    #[test]
+    fn draw_2d_diagnostic_frame_and_annotation_work() {
+        let mesh = Samples::two_qua4();
+        let path = std::env::temp_dir().join("gemlab_draw_diagnostic.svg");
+        let mut draw = Draw::new();
+        draw.set_style_2d(Style2D::Diagnostic)
+            .show_cell_ids(true)
+            .show_point_ids(true)
+            .show_point_dots(true)
+            .set_annotation(|canvas, layout| {
+                let at = layout.map([0.5, 0.5]);
+                canvas.circle(at, 1.0, &figsvg::Stroke::hairline(), None);
+            })
+            .all(&mesh, &path)
+            .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("<rect"));
+        assert!(text.contains("font-size=\"8\""));
+        assert!(text.contains("<circle"));
+        assert!(text.contains("fill=\"#e3f3ff\""));
+        let _ = std::fs::remove_file(path);
+
+        let path = std::env::temp_dir().join("gemlab_draw_diagnostic_hidden.svg");
+        let mut draw = Draw::new();
+        draw.set_style_2d(Style2D::Diagnostic)
+            .set_hide_axes(true)
+            .all(&mesh, &path)
+            .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("<rect"));
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

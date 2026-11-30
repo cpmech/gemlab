@@ -1,8 +1,9 @@
 //! Styles and SVG path construction for the 2D renderer.
 
+use super::viewport::{format_tick, nice_step, Layout};
 use crate::mesh::{Features, Mesh};
 use crate::shapes::{GeoKind, Lin5};
-use figsvg::{Canvas, Colour, Stroke, HAIRLINE_PX, MEDIUM_PX};
+use figsvg::{Anchor, Canvas, Colour, Stroke, HAIRLINE_PX, MEDIUM_PX};
 use russell_lab::Vector;
 use std::collections::BTreeMap;
 
@@ -98,6 +99,36 @@ pub(crate) fn edge_stroke(style: Style2D, boundary: bool) -> Stroke {
 pub(crate) fn draw_edge(points: &[[f64; 2]], kind: GeoKind, boundary: bool, style: Style2D, canvas: &mut Canvas) {
     let stroke = edge_stroke(style, boundary);
     edge_path(points, kind, canvas, &stroke);
+}
+
+/// Draws the diagnostic frame and its left and bottom ticks.
+pub(crate) fn draw_frame(layout: &Layout, canvas: &mut Canvas) {
+    let (xmin, xmax, ymin, ymax) = layout.bounds();
+    let top_left = layout.map([xmin, ymax]);
+    let bottom_right = layout.map([xmax, ymin]);
+    let (left, top) = (top_left[0], top_left[1]);
+    let (right, bottom) = (bottom_right[0], bottom_right[1]);
+    let frame = Stroke::hairline();
+    canvas.rect(left, top, right - left, bottom - top, &frame, None);
+
+    let target_x = (((right - left) / 80.0).round() as usize).clamp(2, 8);
+    let target_y = (((bottom - top) / 80.0).round() as usize).clamp(2, 8);
+    let (x_ticks, y_ticks) = layout.ticks(target_x.max(target_y));
+    let x_step = nice_step(xmax - xmin, target_x.max(target_y));
+    let y_step = nice_step(ymax - ymin, target_x.max(target_y));
+
+    for value in x_ticks {
+        let x = layout.map([value, ymin])[0];
+        canvas.line([x, bottom], [x, bottom - 3.0], &frame);
+        let label = format_tick(value, x_step);
+        canvas.text(&label, [x, bottom - 4.0], 8.0, Anchor::MiddleBottom, Colour::BLACK);
+    }
+    for value in y_ticks {
+        let y = layout.map([xmin, value])[1];
+        canvas.line([left, y], [left + 3.0, y], &frame);
+        let label = format_tick(value, y_step);
+        canvas.text(&label, [left + 5.0, y], 8.0, Anchor::StartBaseline, Colour::BLACK);
+    }
 }
 
 /// Returns the radius, stroke, and fill of a point dot.
