@@ -1,9 +1,11 @@
-use super::{Cell, Mesh};
+use super::draw::canvas2d::{draw_cell_outline, draw_lattice, parse_colour};
+use super::draw::{Canvas, Layout, Stroke};
+use super::Mesh;
 use crate::geometry::{in_tetrahedron, in_triangle, tetrahedron_coords, triangle_coords};
 use crate::shapes::GeoKind;
 use crate::util::calc_container_key;
 use crate::StrError;
-use plotpy::{Canvas, Plot, PolyCode, Text};
+use figsvg::{Anchor, MEDIUM_PX};
 use russell_stat::Histogram;
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write};
@@ -347,125 +349,69 @@ impl<'a> GridCells<'a> {
         (self.xmin.clone(), self.xmax.clone())
     }
 
-    /// Draws grid and items
-    pub fn draw(&self, plot: &mut Plot, with_ids: bool) -> Result<(), StrError> {
-        // define function to draw ids
-        let mut ids = Text::new();
-        ids.set_color("#f16100");
-        let ndim = self.mesh.ndim;
-        let mut xcen = vec![0.0; ndim];
-        let mut draw_ids = |cell: &Cell| {
-            let txt = format!("{}", cell.id);
-            for m in 0..cell.points.len() {
-                let x = &self.mesh.points[cell.points[m]].coords;
-                for i in 0..ndim {
-                    if m == 0 {
-                        xcen[i] = x[i];
-                    } else {
-                        xcen[i] += x[i];
-                    }
-                }
-            }
-            for i in 0..ndim {
-                xcen[i] /= cell.points.len() as f64;
-            }
-            if ndim == 2 {
-                ids.draw(xcen[0], xcen[1], &txt);
-            } else {
-                ids.draw_3d(xcen[0], xcen[1], xcen[2], &txt);
-            }
-        };
+    /// Draws the container cells, the large cells, their ids, and the search lattice
+    ///
+    /// # Note
+    ///
+    /// 3D grids are not available on the figsvg path until Phase 2C; nothing is drawn
+    /// for them, because this method has no error channel.
+    pub fn draw(&self, canvas: &mut Canvas, layout: &Layout, with_ids: bool) {
+        if self.mesh.ndim != 2 {
+            return;
+        }
 
-        // draw cells and ids
-        let mut canvas_cells = Canvas::new();
-        canvas_cells.set_edge_color("#fcb827").set_face_color("#fefddc");
-        // iterate in deterministic (sorted) order because containers are HashMaps/HashSets
+        // collect the cells in deterministic (sorted) order because the containers
+        // and the large-cells set are HashMaps/HashSets
         let mut container_keys: Vec<_> = self.containers.keys().copied().collect();
         container_keys.sort();
+        let mut container_cells = Vec::new();
         for key in container_keys {
-            let container = &self.containers[&key];
-            let mut cell_ids: Vec<_> = container.iter().copied().collect();
+            let mut cell_ids: Vec<_> = self.containers[&key].iter().copied().collect();
             cell_ids.sort();
-            for cell_id in cell_ids {
-                let cell = &self.mesh.cells[cell_id];
-                self.mesh.draw_cell(&mut canvas_cells, cell_id)?;
-                if with_ids {
-                    draw_ids(cell);
-                }
-            }
+            container_cells.extend(cell_ids);
         }
-        canvas_cells.set_face_color("#fffca3");
-        for cell_id in &self.large_cells {
-            let cell = &self.mesh.cells[*cell_id];
-            self.mesh.draw_cell(&mut canvas_cells, *cell_id)?;
-            if with_ids {
-                draw_ids(cell);
-            }
+        let mut large_cells: Vec<_> = self.large_cells.iter().copied().collect();
+        large_cells.sort();
+
+        // container cells
+        let stroke = Stroke {
+            width: MEDIUM_PX,
+            colour: parse_colour("#fcb827"),
+            dash: None,
+        };
+        let container_fill = parse_colour("#fefddc");
+        for &cell_id in &container_cells {
+            draw_cell_outline(self.mesh, cell_id, layout, &stroke, Some(container_fill), canvas);
         }
-        plot.add(&canvas_cells);
+
+        // large cells
+        let large_fill = parse_colour("#fffca3");
+        for &cell_id in &large_cells {
+            draw_cell_outline(self.mesh, cell_id, layout, &stroke, Some(large_fill), canvas);
+        }
+
+        // cell ids at the cell centers
         if with_ids {
-            plot.add(&ids);
-        }
-
-        // draw grid
-        let ndim = self.mesh.ndim;
-        let xmin = self.xmin[..ndim].to_vec();
-        let xmax = self.xmax[..ndim].to_vec();
-        let ndiv = self.ndiv[..ndim].to_vec();
-        let mut canvas_grid = Canvas::new();
-        canvas_grid
-            .set_alt_text_color("#5d5d5d")
-            .draw_grid(&xmin, &xmax, &ndiv, false, with_ids)?;
-        plot.add(&canvas_grid);
-
-        // draw bounding boxes
-        let mut bbox = Canvas::new();
-        bbox.set_edge_color("#3aff79")
-            .set_face_color("None")
-            .set_line_width(0.75);
-        for x_min_max in &self.bounding_boxes {
-            if ndim == 2 {
-                bbox.polycurve_begin();
-                bbox.polycurve_add(x_min_max[0][I_MIN], x_min_max[1][I_MIN], PolyCode::MoveTo);
-                bbox.polycurve_add(x_min_max[0][I_MAX], x_min_max[1][I_MIN], PolyCode::LineTo);
-                bbox.polycurve_add(x_min_max[0][I_MAX], x_min_max[1][I_MAX], PolyCode::LineTo);
-                bbox.polycurve_add(x_min_max[0][I_MIN], x_min_max[1][I_MAX], PolyCode::LineTo);
-                bbox.polycurve_end(true);
-            } else {
-                bbox.polyline_3d_begin();
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MIN], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_add(x_min_max[0][I_MAX], x_min_max[1][I_MIN], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_add(x_min_max[0][I_MAX], x_min_max[1][I_MAX], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MAX], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MIN], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_end();
-                bbox.polyline_3d_begin();
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MIN], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_add(x_min_max[0][I_MAX], x_min_max[1][I_MIN], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_add(x_min_max[0][I_MAX], x_min_max[1][I_MAX], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MAX], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MIN], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_end();
-                bbox.polyline_3d_begin();
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MIN], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MIN], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_end();
-                bbox.polyline_3d_begin();
-                bbox.polyline_3d_add(x_min_max[0][I_MAX], x_min_max[1][I_MIN], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_add(x_min_max[0][I_MAX], x_min_max[1][I_MIN], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_end();
-                bbox.polyline_3d_begin();
-                bbox.polyline_3d_add(x_min_max[0][I_MAX], x_min_max[1][I_MAX], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_add(x_min_max[0][I_MAX], x_min_max[1][I_MAX], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_end();
-                bbox.polyline_3d_begin();
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MAX], x_min_max[2][I_MIN]);
-                bbox.polyline_3d_add(x_min_max[0][I_MIN], x_min_max[1][I_MAX], x_min_max[2][I_MAX]);
-                bbox.polyline_3d_end();
+            let colour = parse_colour("#f16100");
+            for &cell_id in container_cells.iter().chain(large_cells.iter()) {
+                let Some(cell) = self.mesh.cells.get(cell_id) else {
+                    continue;
+                };
+                let mut centre = [0.0; 2];
+                for &point_id in &cell.points {
+                    centre[0] += self.mesh.points[point_id].coords[0];
+                    centre[1] += self.mesh.points[point_id].coords[1];
+                }
+                let ndiv = cell.points.len() as f64;
+                centre[0] /= ndiv;
+                centre[1] /= ndiv;
+                let label = format!("{}", cell.id);
+                canvas.text(&label, layout.map(centre), 8.0, Anchor::MiddleBaseline, colour);
             }
         }
-        plot.add(&bbox);
-        Ok(())
+
+        // search lattice
+        draw_lattice(canvas, layout, &self.xmin, &self.xmax, &self.ndiv, with_ids);
     }
 
     /// Compute some statistics
@@ -537,9 +483,9 @@ impl<'a> fmt::Display for GridCells<'a> {
 #[cfg(test)]
 mod tests {
     use super::GridCells;
+    use crate::mesh::draw::{Canvas, Layout};
     use crate::mesh::{Cell, Mesh, Point, Samples, GRID_CELLS_BORDER_TOL, GRID_CELLS_TOLERANCE};
     use crate::shapes::GeoKind;
-    use plotpy::Plot;
 
     const SAVE_FIGURE: bool = false;
 
@@ -648,15 +594,12 @@ mod tests {
         assert_eq!(mi, xmin);
         assert_eq!(ma, xmax);
 
-        let mut plot = Plot::new();
-        grid.draw(&mut plot, true).unwrap();
         if SAVE_FIGURE {
-            plot.set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                .grid_and_labels("x", "y")
-                .set_ticks_x(0.2, 0.0, "")
-                .set_ticks_y(0.2, 0.0, "")
-                .save("/tmp/gemlab/test_grid_cells_new_works_1.svg")
+            let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            grid.draw(&mut canvas, &layout, true);
+            canvas
+                .save(std::path::Path::new("/tmp/gemlab/test_grid_cells_new_works_1.svg"))
                 .unwrap();
         }
 
@@ -714,15 +657,12 @@ mod tests {
              ncontainer = 2\n\
              ndiv = [1, 2]\n"
         );
-        let mut plot = Plot::new();
-        grid.draw(&mut plot, true).unwrap();
         if SAVE_FIGURE {
-            plot.set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                .grid_and_labels("x", "y")
-                .set_ticks_x(0.2, 0.0, "")
-                .set_ticks_y(0.2, 0.0, "")
-                .save("/tmp/gemlab/test_grid_cells_new_works_2.svg")
+            let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            grid.draw(&mut canvas, &layout, true);
+            canvas
+                .save(std::path::Path::new("/tmp/gemlab/test_grid_cells_new_works_2.svg"))
                 .unwrap();
         }
     }
@@ -758,12 +698,12 @@ mod tests {
              ncontainer = 8\n\
              ndiv = [2, 2, 2]\n"
         );
-        let mut plot = Plot::new();
-        grid.draw(&mut plot, true).unwrap();
         if SAVE_FIGURE {
-            plot.set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                .save("/tmp/gemlab/test_grid_cells_new_works_3.svg")
+            let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            grid.draw(&mut canvas, &layout, true);
+            canvas
+                .save(std::path::Path::new("/tmp/gemlab/test_grid_cells_new_works_3.svg"))
                 .unwrap();
         }
     }
@@ -806,17 +746,47 @@ mod tests {
              ncontainer = 4\n\
              ndiv = [2, 2]\n"
         );
-        let mut plot = Plot::new();
-        grid.draw(&mut plot, true).unwrap();
         if SAVE_FIGURE {
-            plot.set_equal_axes(true)
-                .grid_and_labels("x", "y")
-                .set_ticks_x(0.1, 0.0, "")
-                .set_ticks_y(0.1, 0.0, "")
-                .set_figure_size_points(600.0, 600.0)
-                .save("/tmp/gemlab/test_grid_cells_new_works_large_cells.svg")
+            let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            grid.draw(&mut canvas, &layout, true);
+            canvas
+                .save(std::path::Path::new(
+                    "/tmp/gemlab/test_grid_cells_new_works_large_cells.svg",
+                ))
                 .unwrap();
         }
+    }
+
+    #[test]
+    fn draw_works_on_the_figsvg_canvas() {
+        let mesh = Samples::tri3_from_delaunay();
+        let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+        let mut canvas = Canvas::new(800.0, 600.0);
+        grid.draw(&mut canvas, &layout, true);
+
+        let path = std::env::temp_dir().join(format!("gemlab_grid_cells_draw_{}.svg", std::process::id()));
+        canvas.save(&path).map_err(|_| "cannot save SVG file").unwrap();
+        let svg = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        // container and large cell boundaries; a cell shared by several containers
+        // is drawn once per container, matching the plotpy output
+        let occurrences: usize = grid.containers.values().map(|c| c.len()).sum::<usize>() + grid.large_cells.len();
+        assert_eq!(svg.matches("<polygon").count(), occurrences);
+        assert_eq!(svg.matches("stroke=\"#fcb827\"").count(), 3 * occurrences);
+        assert!(svg.contains("fill=\"#fefddc\""));
+        assert!(svg.contains("fill=\"#fffca3\""));
+
+        // orange cell ids
+        assert!(svg.contains("fill=\"#f16100\""));
+        assert!(svg.contains(">8</text>"));
+
+        // search lattice with grey cell labels
+        assert!(svg.contains("<line"));
+        assert!(svg.contains("stroke=\"#427ce5\""));
+        assert!(svg.contains("fill=\"#5d5d5d\""));
     }
 
     #[test]
@@ -848,14 +818,11 @@ mod tests {
         }
 
         if SAVE_FIGURE {
-            let mut plot = Plot::new();
-            grid.draw(&mut plot, true).unwrap();
-            plot.set_equal_axes(true)
-                .grid_and_labels("x", "y")
-                .set_ticks_x(0.1, 0.0, "")
-                .set_ticks_y(0.1, 0.0, "")
-                .set_figure_size_points(600.0, 600.0)
-                .save("/tmp/gemlab/test_grid_cells_find_works_1.svg")
+            let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            grid.draw(&mut canvas, &layout, true);
+            canvas
+                .save(std::path::Path::new("/tmp/gemlab/test_grid_cells_find_works_1.svg"))
                 .unwrap();
         }
     }
@@ -952,11 +919,11 @@ mod tests {
         );
 
         if SAVE_FIGURE {
-            let mut plot = Plot::new();
-            grid.draw(&mut plot, true).unwrap();
-            plot.set_equal_axes(true)
-                .set_figure_size_points(600.0, 600.0)
-                .save("/tmp/gemlab/test_grid_cells_find_works_3.svg")
+            let layout = Layout::from_mesh(&mesh, None, 0.2, (800.0, 600.0), false);
+            let mut canvas = Canvas::new(800.0, 600.0);
+            grid.draw(&mut canvas, &layout, true);
+            canvas
+                .save(std::path::Path::new("/tmp/gemlab/test_grid_cells_find_works_3.svg"))
                 .unwrap();
         }
     }

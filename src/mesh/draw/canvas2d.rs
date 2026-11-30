@@ -163,6 +163,117 @@ pub(crate) fn draw_frame(layout: &Layout, canvas: &mut Canvas) {
     }
 }
 
+/// Colour of the search lattice lines: the default plotpy canvas edge color.
+pub(crate) const LATTICE_LINE_COLOUR: &str = "#427ce5";
+
+/// Colour of the search lattice cell labels.
+pub(crate) const LATTICE_LABEL_COLOUR: &str = "#5d5d5d";
+
+/// Font size of the lattice cell labels, in page pixels.
+pub(crate) const LATTICE_LABEL_PX: f64 = 8.0;
+
+/// Draws a search lattice and, when asked, the ids of its cells.
+///
+/// The geometry follows plotpy's `Canvas::draw_grid`: one line on each division and a
+/// cell id at the centre of each cell, numbered along x first. Only the cell ids are
+/// drawn, because plotpy is always called with `with_point_ids = false`.
+pub(crate) fn draw_lattice(
+    canvas: &mut Canvas,
+    layout: &Layout,
+    xmin: &[f64],
+    xmax: &[f64],
+    ndiv: &[usize],
+    with_ids: bool,
+) {
+    if ndiv.len() < 2 || ndiv[0] == 0 || ndiv[1] == 0 {
+        return;
+    }
+    let delta_x = (xmax[0] - xmin[0]) / (ndiv[0] as f64);
+    let delta_y = (xmax[1] - xmin[1]) / (ndiv[1] as f64);
+    let stroke = Stroke {
+        width: HAIRLINE_PX,
+        colour: parse_colour(LATTICE_LINE_COLOUR),
+        dash: None,
+    };
+    for i in 0..=ndiv[0] {
+        let x = xmin[0] + delta_x * (i as f64);
+        canvas.line(layout.map([x, xmin[1]]), layout.map([x, xmax[1]]), &stroke);
+    }
+    for j in 0..=ndiv[1] {
+        let y = xmin[1] + delta_y * (j as f64);
+        canvas.line(layout.map([xmin[0], y]), layout.map([xmax[0], y]), &stroke);
+    }
+    if with_ids {
+        let colour = parse_colour(LATTICE_LABEL_COLOUR);
+        let mut id_cell = 0;
+        for j in 0..ndiv[1] {
+            let y = xmin[1] + delta_y * ((j as f64) + 0.5);
+            for i in 0..ndiv[0] {
+                let x = xmin[0] + delta_x * ((i as f64) + 0.5);
+                let label = format!("{id_cell}");
+                canvas.text(
+                    &label,
+                    layout.map([x, y]),
+                    LATTICE_LABEL_PX,
+                    Anchor::MiddleBaseline,
+                    colour,
+                );
+                id_cell += 1;
+            }
+        }
+    }
+}
+
+/// Draws one cell boundary, filling and stroking it on the 2D canvas.
+///
+/// The fill follows the corner nodes, and each edge keeps its control nodes, so
+/// higher-order edges stay curved. One-dimensional cells are drawn as open edges.
+pub(crate) fn draw_cell_outline(
+    mesh: &Mesh,
+    cell_id: usize,
+    layout: &Layout,
+    stroke: &Stroke,
+    fill: Option<Colour>,
+    canvas: &mut Canvas,
+) {
+    let Some(cell) = mesh.cells.get(cell_id) else {
+        return;
+    };
+    let map_point = |id: usize| layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]);
+    if cell.kind.ndim() == 1 {
+        let points: Vec<[f64; 2]> = cell.points.iter().map(|&id| map_point(id)).collect();
+        edge_path(&points, cell.kind, canvas, stroke);
+        return;
+    }
+    if cell.kind.ndim() != 2 {
+        return;
+    }
+    if let Some(fill_colour) = fill {
+        let mut corners = Vec::with_capacity(cell.kind.nedge());
+        for e in 0..cell.kind.nedge() {
+            let id = cell.points[cell.kind.edge_node_id(e, 0)];
+            corners.push(map_point(id));
+        }
+        let fill_stroke = Stroke {
+            width: 0.0,
+            colour: fill_colour,
+            dash: None,
+        };
+        canvas.polygon(&corners, &fill_stroke, Some(fill_colour));
+    }
+    let Some(edge_kind) = cell.kind.edge_kind() else {
+        return;
+    };
+    for e in 0..cell.kind.nedge() {
+        let mut points = Vec::with_capacity(cell.kind.edge_nnode());
+        for i in 0..cell.kind.edge_nnode() {
+            let id = cell.points[cell.kind.edge_node_id(e, i)];
+            points.push(map_point(id));
+        }
+        edge_path(&points, edge_kind, canvas, stroke);
+    }
+}
+
 /// Returns the radius, stroke, and fill of a point dot.
 pub(crate) fn point_dot(style: Style2D) -> (f64, Stroke, Colour) {
     match style {
