@@ -44,10 +44,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The 2D edge markers and boundary normal vectors now reach the SVG that `all`
   writes: a leader and a rotated marker per marked edge, and a hairline shaft
   with a fixed-size arrowhead per boundary edge.
-- `show_boundary_edges_3d` now defaults to `false`, since the filled faces and
-  the cell outlines already draw the shell, and it now strokes only the open
-  edges: an edge shared by two cells is interior to the union even when both of
-  its faces are on the exterior skin.
+- `show_boundary_edges_3d` keeps its default (`true`) and now strokes only the
+  open edges: an edge shared by two cells is interior to the union even when
+  both of its faces lie on the exterior skin, so a ring at a shared plane is no
+  longer stroked.
 - `zoom_2d` now reaches the 2D output: the zoom window is drawn as a colored
   indicator and the same layers (cells, ids, dots) are repeated in a clipped
   inset. `zoom_indicator` keeps its `(color, alpha, linewidth)` signature, but

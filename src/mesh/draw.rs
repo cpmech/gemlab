@@ -162,7 +162,7 @@ impl<'a> Draw<'a> {
             show_edge_markers: false,
             show_face_markers: false,
             show_normal_vectors: false,
-            show_boundary_edges_3d: false,
+            show_boundary_edges_3d: true,
             show_boundary_faces: true,
             show_glyph_3d: false,
             unequal_exes: false,
@@ -297,12 +297,13 @@ impl<'a> Draw<'a> {
 
     /// Shows boundary edges (3D)
     ///
-    /// In the figsvg 3D renderer the layer strokes every edge of the exterior
-    /// shell: black in [Style3D::Book] and the diagnostic blue in
-    /// [Style3D::Shaded]. The filled boundary faces and the cell outlines already
-    /// draw the shell, so this heavier overlay is opt-in.
+    /// In the figsvg 3D renderer the layer strokes every open edge of the
+    /// exterior shell: black in [Style3D::Book] and the diagnostic blue in
+    /// [Style3D::Shaded]. An edge shared by two cells is interior to the union
+    /// even when both of its faces lie on the exterior skin, so a ring at a
+    /// shared plane is not stroked.
     ///
-    /// Default: `false`
+    /// Default: `true`
     pub fn show_boundary_edges_3d(&mut self, value: bool) -> &mut Self {
         self.show_boundary_edges_3d = value;
         self
@@ -1259,12 +1260,16 @@ mod tests {
     }
 
     /// Renders a 3D mesh in the shaded style and returns the SVG text
-    fn render_3d_text(mesh: &Mesh, label: &str, boundary_edges: bool) -> String {
+    ///
+    /// `boundary_edges` overrides the boundary-edge option when given; `None`
+    /// keeps the default.
+    fn render_3d_text(mesh: &Mesh, label: &str, boundary_edges: Option<bool>) -> String {
         let path = std::env::temp_dir().join(format!("gemlab_draw_3d_{}_{}.svg", label, std::process::id()));
         let mut draw = Draw::new();
-        draw.set_style_3d(Style3D::Shaded)
-            .set_m_range(0.0)
-            .show_boundary_edges_3d(boundary_edges);
+        draw.set_style_3d(Style3D::Shaded).set_m_range(0.0);
+        if let Some(value) = boundary_edges {
+            draw.show_boundary_edges_3d(value);
+        }
         draw.all(mesh, &path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
@@ -1283,18 +1288,19 @@ mod tests {
 
     #[test]
     fn the_boundary_edges_overlay_draws_only_open_edges() {
-        // the overlay is opt-in
+        // the overlay is on by default: two Hex8 stacked along z, so the ring at
+        // the shared plane z = 1 is not open; 4 bottom + 4 top + 8 vertical
+        // segments remain
         let mesh = Samples::two_hex8();
-        let svg = render_3d_text(&mesh, "two_hex8_off", false);
-        assert_eq!(overlay_strokes(&svg), 0);
-
-        // two Hex8 stacked along z: the ring at the shared plane z = 1 is not
-        // open, so 4 bottom + 4 top + 8 vertical segments remain
-        let svg = render_3d_text(&mesh, "two_hex8", true);
+        let svg = render_3d_text(&mesh, "two_hex8_default", None);
         assert_eq!(overlay_strokes(&svg), 16);
 
+        // the option still turns the overlay off
+        let svg = render_3d_text(&mesh, "two_hex8_off", Some(false));
+        assert_eq!(overlay_strokes(&svg), 0);
+
         // an isolated Hex8: all 12 edges of the cube are free
-        let svg = render_3d_text(&Samples::one_hex8(), "one_hex8", true);
+        let svg = render_3d_text(&Samples::one_hex8(), "one_hex8", None);
         assert_eq!(overlay_strokes(&svg), 12);
 
         // an isolated Qua4 shell in 3D: every one of its four edges is free, so
@@ -1304,7 +1310,7 @@ mod tests {
         for point in &mut shell.points {
             point.coords.push(0.0);
         }
-        let svg = render_3d_text(&shell, "qua4_shell", true);
+        let svg = render_3d_text(&shell, "qua4_shell", None);
         assert_eq!(overlay_strokes(&svg), 4);
     }
 
@@ -1418,6 +1424,11 @@ mod tests {
         assert_eq!(draw.style_3d, Style3D::Book);
         draw.set_style_3d(Style3D::Shaded);
         assert_eq!(draw.style_3d, Style3D::Shaded);
+
+        // Test show_boundary_edges_3d
+        assert!(draw.show_boundary_edges_3d);
+        draw.show_boundary_edges_3d(false);
+        assert!(!draw.show_boundary_edges_3d);
 
         // Test cutaway
         assert!(draw.cutaway_3d.is_none());
