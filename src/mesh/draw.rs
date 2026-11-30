@@ -2,6 +2,7 @@ pub(crate) mod canvas2d;
 mod viewport;
 
 pub use canvas2d::Style2D;
+pub use figsvg::{Anchor, Canvas, Colour, Stroke, Transform};
 pub use viewport::Layout;
 
 use super::canvas2d::{
@@ -15,7 +16,7 @@ use crate::StrError;
 use figsvg::{
     Anchor as FigAnchor, Canvas as FigCanvas, Colour as FigColour, Stroke as FigStroke, Transform as FigTransform,
 };
-use plotpy::{Canvas, Curve, InsetAxes, Plot, Text};
+use plotpy::{Canvas as PlotCanvas, Curve, InsetAxes, Plot, Text};
 use russell_lab::math::PI;
 use russell_lab::{sort2, sort4, Vector};
 use russell_tensor::Tensor1;
@@ -39,7 +40,7 @@ pub struct Draw<'a> {
     m_normal_vector_marker: f64,
 
     /// Canvas to draw edges
-    canvas_edges: Canvas,
+    canvas_edges: PlotCanvas,
 
     /// Canvas to draw points (dot indicators)
     canvas_point_dots: Curve,
@@ -51,40 +52,40 @@ pub struct Draw<'a> {
     canvas_cell_ids: Text,
 
     /// Canvas to draw cells
-    canvas_cells: Canvas,
+    canvas_cells: PlotCanvas,
 
     /// Canvas to draw lin cells
-    canvas_lin_cells: Canvas,
+    canvas_lin_cells: PlotCanvas,
 
     /// Canvas to draw shells (triangles and quadrilaterals in 3D)
-    canvas_shells: Canvas,
+    canvas_shells: PlotCanvas,
 
     /// Canvas to draw edge markers
     canvas_edge_markers: Text,
 
     /// Canvas to draw face markers lines
-    canvas_edge_markers_lines: Canvas,
+    canvas_edge_markers_lines: PlotCanvas,
 
     /// Canvas to draw face markers
     canvas_face_markers: Text,
 
     /// Canvas to draw face markers lines
-    canvas_face_markers_lines: Canvas,
+    canvas_face_markers_lines: PlotCanvas,
 
     /// Canvas to draw normal vectors (2D)
-    canvas_normals_2d: Canvas,
+    canvas_normals_2d: PlotCanvas,
 
     /// Canvas to draw normal vectors (3D)
-    canvas_normals_3d: Canvas,
+    canvas_normals_3d: PlotCanvas,
 
     /// Canvas to draw boundary edges in 3D
-    canvas_boundary_edges_3d: Canvas,
+    canvas_boundary_edges_3d: PlotCanvas,
 
     /// Canvas to draw boundary faces (3D)
-    canvas_boundary_faces: Canvas,
+    canvas_boundary_faces: PlotCanvas,
 
     /// Canvas to draw the glyph indicating the X-Y-Z directions in 3D plots
-    canvas_glyph_3d: Canvas,
+    canvas_glyph_3d: PlotCanvas,
 
     /// Shows cells (wireframe in 3D)
     show_cells: bool,
@@ -205,22 +206,22 @@ pub struct Draw<'a> {
 impl<'a> Draw<'a> {
     /// Allocates a new instance
     pub fn new() -> Self {
-        let mut canvas_edges = Canvas::new();
+        let mut canvas_edges = PlotCanvas::new();
         let mut canvas_point_dots = Curve::new();
         let mut canvas_point_ids = Text::new();
         let mut canvas_cell_ids = Text::new();
-        let mut canvas_cells = Canvas::new();
-        let mut canvas_lin_cells = Canvas::new();
-        let mut canvas_shells = Canvas::new();
+        let mut canvas_cells = PlotCanvas::new();
+        let mut canvas_lin_cells = PlotCanvas::new();
+        let mut canvas_shells = PlotCanvas::new();
         let mut canvas_edge_markers = Text::new();
-        let mut canvas_edge_markers_lines = Canvas::new();
+        let mut canvas_edge_markers_lines = PlotCanvas::new();
         let mut canvas_face_markers = Text::new();
-        let mut canvas_face_markers_lines = Canvas::new();
-        let mut canvas_normals_2d = Canvas::new();
-        let mut canvas_normals_3d = Canvas::new();
-        let mut canvas_boundary_edges_3d = Canvas::new();
-        let mut canvas_boundary_faces = Canvas::new();
-        let canvas_glyph_3d = Canvas::new();
+        let mut canvas_face_markers_lines = PlotCanvas::new();
+        let mut canvas_normals_2d = PlotCanvas::new();
+        let mut canvas_normals_3d = PlotCanvas::new();
+        let mut canvas_boundary_edges_3d = PlotCanvas::new();
+        let mut canvas_boundary_faces = PlotCanvas::new();
+        let canvas_glyph_3d = PlotCanvas::new();
         canvas_edges
             .set_face_color("None")
             .set_line_width(1.0)
@@ -356,7 +357,7 @@ impl<'a> Draw<'a> {
     }
 
     /// Get a mutable reference to the canvas to draw edges
-    pub fn get_canvas_edges(&mut self) -> &mut Canvas {
+    pub fn get_canvas_edges(&mut self) -> &mut PlotCanvas {
         &mut self.canvas_edges
     }
 
@@ -376,12 +377,12 @@ impl<'a> Draw<'a> {
     }
 
     /// Get a mutable reference to the canvas to draw cells
-    pub fn get_canvas_cells(&mut self) -> &mut Canvas {
+    pub fn get_canvas_cells(&mut self) -> &mut PlotCanvas {
         &mut self.canvas_cells
     }
 
     /// Get a mutable reference to the canvas to draw lin cells
-    pub fn get_canvas_lin_cells(&mut self) -> &mut Canvas {
+    pub fn get_canvas_lin_cells(&mut self) -> &mut PlotCanvas {
         &mut self.canvas_lin_cells
     }
 
@@ -391,7 +392,7 @@ impl<'a> Draw<'a> {
     }
 
     /// Get a mutable reference to the canvas to draw edge markers lines
-    pub fn get_canvas_edge_markers_lines(&mut self) -> &mut Canvas {
+    pub fn get_canvas_edge_markers_lines(&mut self) -> &mut PlotCanvas {
         &mut self.canvas_edge_markers_lines
     }
 
@@ -401,22 +402,22 @@ impl<'a> Draw<'a> {
     }
 
     /// Get a mutable reference to the canvas to draw face markers lines
-    pub fn get_canvas_face_markers_lines(&mut self) -> &mut Canvas {
+    pub fn get_canvas_face_markers_lines(&mut self) -> &mut PlotCanvas {
         &mut self.canvas_face_markers_lines
     }
 
     /// Get a mutable reference to the canvas to draw normals 2D
-    pub fn get_canvas_normals_2d(&mut self) -> &mut Canvas {
+    pub fn get_canvas_normals_2d(&mut self) -> &mut PlotCanvas {
         &mut self.canvas_normals_2d
     }
 
     /// Get a mutable reference to the canvas to draw normals 3D
-    pub fn get_canvas_normals_3d(&mut self) -> &mut Canvas {
+    pub fn get_canvas_normals_3d(&mut self) -> &mut PlotCanvas {
         &mut self.canvas_normals_3d
     }
 
     /// Get a mutable reference to the canvas tro draw boundary faces (3D)
-    pub fn get_canvas_boundary_faces(&mut self) -> &mut Canvas {
+    pub fn get_canvas_boundary_faces(&mut self) -> &mut PlotCanvas {
         &mut self.canvas_boundary_faces
     }
 
