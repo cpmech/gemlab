@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.5.1] - 2026-12-01
+
+### Added
+
+- `Draw::zoom_circle_2d` draws a circular zoom inset for 2D meshes. The window is
+  a model square given by its center and radius in model units; the inset is
+  placed like `zoom_2d`, with a normalized bottom-left corner and a side that is
+  a fraction of the canvas width. The inset repeats the same layers (cells, ids,
+  dots) through an isotropic layout, clips them at the circle inscribed in the
+  square, and frames them with a hairline circle, while the window is marked on
+  the main drawing by the same colored indicator used by `zoom_2d`. Under
+  unequal axes the indicator circle is sized with the horizontal scale only, so
+  it is approximate; the inset content itself stays isotropic.
+
 ## [5.5.0] - 2026-12-01
 
 ### Changed

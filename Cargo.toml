@@ -1,6 +1,6 @@
 [package]
 name = "gemlab"
-version = "5.5.0"
+version = "5.5.1"
 edition = "2021"
 license = "MIT"
 description = "Geometry, meshes, and numerical integration for finite element analyses"

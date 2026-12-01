@@ -211,8 +211,11 @@ collects the options and `all(&mesh, path)` writes the file. A 2D mesh is mapped
 through a `Layout`, which places model coordinates on the page, and a 3D mesh
 through the orthographic `Camera3D`. `Style2D::{Book, Diagnostic}` and
 `Style3D::{Book, Shaded}` select the look, `set_annotation` and
-`set_annotation_3d` add custom content in model coordinates, and `set_cutaway`
-slices a 3D model with a half-space.
+`set_annotation_3d` add custom content in model coordinates, `set_cutaway`
+slices a 3D model with a half-space, and `zoom_2d` and `zoom_circle_2d` magnify
+a rectangular or circular window in a clipped inset. `zoom_circle_2d` clips the
+same layers at the circle inscribed in its square inset and marks the model
+window with a colored indicator circle.
 
 ```rust
 use gemlab::mesh::{Draw, Samples, Style2D};
