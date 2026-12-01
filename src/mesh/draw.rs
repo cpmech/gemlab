@@ -139,6 +139,15 @@ pub struct Draw<'a> {
     ///   bottom-left corner) and size (width,height) of the zoomed region
     zoom_2d: Option<((f64, f64, f64, f64), (f64, f64, f64, f64))>,
 
+    /// Enables zooming a circular region of the plot (2D meshes only)
+    ///
+    /// Holds `((xc, yc, radius), (u0, v0, d))` for the zoomed region; where:
+    ///
+    /// * `(xc, yc, radius)` -- the center and radius of the window in model units
+    /// * `(u0, v0, d)` -- the position (normalized coordinates, `(u0, v0)` being the
+    ///   bottom-left corner) and side of the inset as a fraction of the canvas width
+    zoom_circle_2d: Option<((f64, f64, f64), (f64, f64, f64))>,
+
     /// Configures some characteristics of the zoom indicator
     ///
     /// Holds `(color, alpha, linewidth)` for the zoom indicator.
@@ -183,6 +192,7 @@ impl<'a> Draw<'a> {
             annotation: None,
             annotation_3d: None,
             zoom_2d: None,
+            zoom_circle_2d: None,
             zoom_indicator_config: ("#f9d835".to_string(), 1.0, 2.0),
         }
     }
@@ -518,6 +528,58 @@ impl<'a> Draw<'a> {
         h: f64,
     ) -> &mut Self {
         self.zoom_2d = Some(((xmin, xmax, ymin, ymax), (u0, v0, w, h)));
+        self.zoom_circle_2d = None;
+        self
+    }
+
+    /// Enables zooming a circular region of the plot (2D meshes only)
+    ///
+    /// The 2D renderer draws the zoom window as a colored indicator circle on the main
+    /// drawing and the same layers (cells, cell ids, point dots, point ids) in a circular
+    /// inset. The inset is clipped at the circle inscribed in its square and framed by a
+    /// hairline circle. The frame, the edge markers, and the normal vectors are not
+    /// repeated in the inset.
+    ///
+    /// `zoom_circle_2d` and [zoom_2d](Self::zoom_2d) are alternatives: setting one clears
+    /// the other, and [disable_zoom_2d](Self::disable_zoom_2d) clears both.
+    ///
+    /// **Approximation:** the indicator circle is sized with the horizontal scale of the
+    /// main layout. Under [set_unequal_exes](Self::set_unequal_exes)`(true)` that scale
+    /// differs from the vertical one, so the indicator is only approximate; the inset
+    /// content itself always uses an isotropic layout.
+    ///
+    /// # Input
+    ///
+    /// * `xc, yc, radius` - the window in model units: the square
+    ///   `[xc − radius, xc + radius] × [yc − radius, yc + radius]`
+    /// * `u0, v0, d` - the position (normalized coordinates) and side of the inset square,
+    ///   with `(u0, v0)` the **bottom-left** corner and `d` a fraction of the canvas width:
+    ///   `x0 = u0·W`, `y0 = H·(1 − v0) − d·W`, side `d·W`
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use gemlab::mesh::{Draw, Samples};
+    /// use gemlab::StrError;
+    ///
+    /// const SAVE_FIGURE: bool = false;
+    ///
+    /// fn main() -> Result<(), StrError> {
+    ///     if SAVE_FIGURE {
+    ///         let mesh = Samples::block_2d_four_qua12();
+    ///         let mut draw = Draw::new();
+    ///         draw.show_cell_ids(true)
+    ///             .show_point_dots(true)
+    ///             .set_range_2d(-0.5, 6.0, -0.5, 6.0)
+    ///             .zoom_circle_2d(0.75, 0.75, 0.75, 0.6, 0.6, 0.3);
+    ///         draw.all(&mesh, "/tmp/gemlab/doc_draw_zoom_circle_2d.svg")?;
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    pub fn zoom_circle_2d(&mut self, xc: f64, yc: f64, radius: f64, u0: f64, v0: f64, d: f64) -> &mut Self {
+        self.zoom_circle_2d = Some(((xc, yc, radius), (u0, v0, d)));
+        self.zoom_2d = None;
         self
     }
 
@@ -526,6 +588,7 @@ impl<'a> Draw<'a> {
     /// Default: `None` (no zoom)
     pub fn disable_zoom_2d(&mut self) -> &mut Self {
         self.zoom_2d = None;
+        self.zoom_circle_2d = None;
         self
     }
 
@@ -671,6 +734,49 @@ impl<'a> Draw<'a> {
         canvas.rect(x0, y0, width, height, &FigStroke::hairline(), None);
     }
 
+    /// Draws the circular zoom indicator on the main drawing and the inset with the zoomed layers
+    ///
+    /// The window is the model square `[xc - radius, xc + radius] x [yc - radius, yc + radius]`.
+    /// The placement `(u0, v0, d)` is normalized on the canvas with `(u0, v0)` the bottom-left
+    /// corner of the inset square and `d` a fraction of the canvas width, so page
+    /// `y0 = H * (1 - v0) - d * W`. The inset content is clipped at the circle inscribed in
+    /// that square; the frame, the edge markers, and the normal vectors belong to the main
+    /// drawing only.
+    fn draw_zoom_circle_2d(&self, canvas: &mut FigCanvas, layout: &Layout, mesh: &Mesh) {
+        let Some(((xc, yc, radius), (u0, v0, d))) = self.zoom_circle_2d else {
+            return;
+        };
+
+        // indicator circle, mapped through the main layout
+        let (color, _alpha, linewidth) = &self.zoom_indicator_config;
+        let stroke = FigStroke {
+            width: *linewidth,
+            color: parse_color(color),
+            dash: None,
+        };
+        canvas.circle(layout.map([xc, yc]), radius * layout.scale(), &stroke, None);
+
+        // inset square; (u0, v0) is the bottom-left corner and the side is a fraction of the width
+        let (page_w, page_h) = layout.canvas_size();
+        let x0 = u0 * page_w;
+        let side = d * page_w;
+        let y0 = page_h * (1.0 - v0) - side;
+        let center = [x0 + side * 0.5, y0 + side * 0.5];
+
+        // inset content, clipped exactly at the inscribed circle
+        let clip = canvas.clip_circle(center, side * 0.5);
+        let inset = Layout::in_rect(
+            (x0, y0, side, side),
+            (xc - radius, xc + radius, yc - radius, yc + radius),
+            false,
+        );
+        let layers = self.layers_2d();
+        canvas.group(None, Some(clip), |c| draw_layers_2d(c, &inset, mesh, layers));
+
+        // hairline border, drawn over the clipped content
+        canvas.circle(center, side * 0.5, &FigStroke::hairline(), None);
+    }
+
     /// Draws the mesh
     ///
     /// 2D meshes render on the figsvg canvas with [Style2D]; 3D meshes render
@@ -743,6 +849,7 @@ impl<'a> Draw<'a> {
                 draw_frame(&layout, &mut canvas);
             }
             self.draw_zoom_2d(&mut canvas, &layout, mesh);
+            self.draw_zoom_circle_2d(&mut canvas, &layout, mesh);
             if let Some(callback) = self.annotation.as_ref() {
                 callback(&mut canvas, &layout);
             }
@@ -1196,6 +1303,129 @@ mod tests {
     }
 
     #[test]
+    fn draw_2d_zoom_circle_draws_a_clipped_inset_and_the_indicator() {
+        // main layout of Samples::two_qua4: window (-0.4, 2.4) x (-0.2, 1.2) on the
+        // 800 x 600 canvas, so the scale is 280 px/unit and the origin is (8, 104)
+        let mesh = Samples::two_qua4();
+        let mut draw = Draw::new();
+        draw.show_point_dots(true)
+            .zoom_indicator("#123456", 1.0, 2.0)
+            .zoom_circle_2d(0.5, 0.5, 0.4, 0.6, 0.6, 0.3);
+        let svg = render_2d_text(&mut draw, &mesh, "zoom_circle");
+
+        // indicator circle: (0.5, 0.5) maps to (260, 300) and r = 0.4 * 280 = 112
+        let indicator = "<circle cx=\"260\" cy=\"300\" r=\"112\" \
+                         stroke=\"#123456\" stroke-width=\"2\"";
+        assert!(
+            svg.contains(indicator),
+            "the zoom indicator circle is missing from:\n{}",
+            svg
+        );
+
+        // inset square: x0 = 0.6 * 800 = 480, side = 0.3 * 800 = 240,
+        // y0 = 600 * (1 - 0.6) - 240 = 0, so the circle is centerd at (600, 120) with r = 120
+        let definition = "<clipPath id=\"clip0\"><circle cx=\"600\" cy=\"120\" r=\"120\" /></clipPath>";
+        assert!(svg.contains(definition), "the inset clip circle is missing");
+        let border = "<circle cx=\"600\" cy=\"120\" r=\"120\" \
+                      stroke=\"#000000\" stroke-width=\"0.53\"";
+        assert!(svg.contains(border), "the inset border circle is missing");
+
+        // the clipped inset holds the window's cells and dots; the inset layout is
+        // isotropic with scale 280, so model (0, 0) and (1, 0) map to (460, 260) and (740, 260)
+        let start = svg
+            .find("<g clip-path=\"url(#clip")
+            .expect("the inset clip group is missing");
+        let body = &svg[start..];
+        let end = body.find("</g>").expect("the inset clip group is not closed");
+        let inset = &body[..end];
+        assert_eq!(
+            inset.matches("<path d=\"M ").count(),
+            7,
+            "the inset cell edges are missing"
+        );
+        assert_eq!(inset.matches("<circle ").count(), 6, "the inset point dots are missing");
+        assert!(
+            inset.contains("M 460 260 L 740 260"),
+            "the inset does not map the zoom window"
+        );
+    }
+
+    #[test]
+    fn draw_2d_zoom_circle_uses_the_horizontal_scale_for_the_indicator_only() {
+        // with unequal axes the main layout has sx = 784 / 2.8 = 280 and sy = 584 / 1.4
+        let mesh = Samples::two_qua4();
+        let mut draw = Draw::new();
+        draw.set_unequal_exes(true)
+            .zoom_indicator("#123456", 1.0, 2.0)
+            .zoom_circle_2d(0.5, 0.5, 0.4, 0.6, 0.6, 0.3);
+        let svg = render_2d_text(&mut draw, &mesh, "zoom_circle_unequal");
+
+        // the indicator is centerd at (260, 300) and uses the horizontal scale: r = 112
+        let indicator = "<circle cx=\"260\" cy=\"300\" r=\"112\" stroke=\"#123456\"";
+        assert!(
+            svg.contains(indicator),
+            "the indicator does not use the horizontal scale in:\n{}",
+            svg
+        );
+        assert!(!svg.contains("r=\"166.857\""), "the indicator uses the vertical scale");
+
+        // the inset is isotropic: model (0, 0) and (1, 0) map to (460, 260) and (740, 260)
+        let start = svg
+            .find("<g clip-path=\"url(#clip")
+            .expect("the inset clip group is missing");
+        let body = &svg[start..];
+        let end = body.find("</g>").expect("the inset clip group is not closed");
+        let inset = &body[..end];
+        assert!(
+            inset.contains("M 460 260 L 740 260"),
+            "the inset content is not isotropic"
+        );
+    }
+
+    #[test]
+    fn draw_2d_zoom_circle_replaces_the_rectangular_zoom() {
+        let mesh = Samples::two_qua4();
+        let mut draw = Draw::new();
+        draw.zoom_2d(0.0, 1.0, 0.0, 1.0, 0.6, 0.6, 0.3, 0.3)
+            .zoom_circle_2d(0.5, 0.5, 0.4, 0.6, 0.6, 0.3);
+        assert!(draw.zoom_2d.is_none());
+        assert!(draw.zoom_circle_2d.is_some());
+
+        let svg = render_2d_text(&mut draw, &mesh, "zoom_circle_replaces_zoom");
+        assert!(
+            !svg.contains("<rect"),
+            "the rectangular zoom left an indicator or a clip"
+        );
+        assert_eq!(svg.matches("<clipPath").count(), 1);
+        assert!(svg.contains("<clipPath id=\"clip0\"><circle "));
+
+        // the reverse setting also keeps only one zoom
+        draw.zoom_2d(0.0, 1.0, 0.0, 1.0, 0.6, 0.6, 0.3, 0.3);
+        assert!(draw.zoom_2d.is_some());
+        assert!(draw.zoom_circle_2d.is_none());
+
+        // disabling clears both
+        draw.zoom_circle_2d(0.5, 0.5, 0.4, 0.6, 0.6, 0.3).disable_zoom_2d();
+        assert!(draw.zoom_2d.is_none());
+        assert!(draw.zoom_circle_2d.is_none());
+        let svg = render_2d_text(&mut draw, &mesh, "zoom_circle_off");
+        assert!(!svg.contains("clip-path"));
+        assert!(!svg.contains("<defs>"));
+    }
+
+    #[test]
+    fn draw_2d_zoom_circle_is_deterministic() {
+        let mesh = Samples::two_qua4();
+        let mut draw = Draw::new();
+        draw.show_cell_ids(true)
+            .show_point_dots(true)
+            .zoom_circle_2d(0.5, 0.5, 0.4, 0.6, 0.6, 0.3);
+        let first = render_2d_text(&mut draw, &mesh, "zoom_circle_deterministic");
+        let second = render_2d_text(&mut draw, &mesh, "zoom_circle_deterministic");
+        assert_eq!(first, second);
+    }
+
+    #[test]
     #[ignore]
     fn print_golden_two_qua4_book_md5() {
         println!("{}", render_golden_two_qua4_book());
@@ -1447,9 +1677,16 @@ mod tests {
         draw.zoom_2d(-0.5, 0.5, -1.0, 1.0, 0.1, 0.2, 0.3, 0.4);
         assert_eq!(draw.zoom_2d, Some(((-0.5, 0.5, -1.0, 1.0), (0.1, 0.2, 0.3, 0.4))));
 
+        // Test zoom_circle_2d
+        assert!(draw.zoom_circle_2d.is_none());
+        draw.zoom_circle_2d(0.5, 0.5, 0.4, 0.6, 0.6, 0.3);
+        assert_eq!(draw.zoom_circle_2d, Some(((0.5, 0.5, 0.4), (0.6, 0.6, 0.3))));
+        assert!(draw.zoom_2d.is_none());
+
         // Test disable_zoom_2d
         draw.disable_zoom_2d();
         assert!(draw.zoom_2d.is_none());
+        assert!(draw.zoom_circle_2d.is_none());
 
         // Test zoom_indicator
         draw.zoom_indicator("#ff0000", 0.8, 2.5);
