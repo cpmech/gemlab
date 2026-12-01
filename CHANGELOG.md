@@ -58,11 +58,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The `SAVE_FIGURE` developer figures — triangle ids, Gauss points in 2D and 3D,
   generator markers, triangulated surfaces, scratchpad mappings, and
   extrapolation surfaces — moved from `plotpy` to the `figsvg` canvas.
-- `plotpy` is no longer a direct dependency of `gemlab`; `figsvg` 0.1 replaces
+- `plotpy` is no longer a direct dependency of `gemlab`; `figsvg` 1.0.0 replaces
   it as the drawing backend. `plotpy` remains a transitive dependency through
   `tritet` 3.4, so this is not a `plotpy`-free dependency tree, but nothing in
   `gemlab`'s drawing path uses it.
-- **Breaking:** `figsvg` 0.1.0 spells its color type `Color` and its builders
+- **Breaking:** `figsvg` 1.0.0 spells its color type `Color` and its builders
   `with_color`, so the re-exported type is now `gemlab::mesh::Color`. The older
   British spellings are gone, with no aliases left behind.
 
