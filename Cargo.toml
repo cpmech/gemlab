@@ -46,6 +46,3 @@ new_without_default = "allow"    # The user is encouraged to call new()
 too_many_arguments = "allow"     # allow functions with many parameters
 type_complexity = "allow"        # allow deeply nested array types (index maps)
 
-# Local-only substitution until figsvg 1.0.0 is on crates.io; delete this block once it is.
-[patch.crates-io]
-figsvg = { path = "../figsvg" }
