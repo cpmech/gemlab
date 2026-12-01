@@ -84,6 +84,8 @@ Nothing, for a default build: `russell_lab` 4 links no external BLAS/LAPACK. `op
 - Run an example: `cargo run --example <name>` (see `examples/README.md`)
 - All examples: `bash zscripts/run-examples.bash` (skips `check_grid_search_performance`, ~7 min)
 - Format only: `cargo fmt` (`rustfmt.toml` sets `max_width = 120`); no clippy/lint gate in CI.
+- American English: `bash zscripts/check-american-english.bash --exclude data .` — a checked-in copy
+  of `~/01-Code/memory/tools/check-american-english.bash`; CI runs it as its own job.
 
 ## Gotchas
 - `src/lib.rs` compiles `README.md` as a doctest (`#[cfg(doctest)]`): keep README Rust blocks valid.
