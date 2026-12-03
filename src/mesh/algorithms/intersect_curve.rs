@@ -1,3 +1,15 @@
+//! Algorithms for computing intersections between non-compatible curves and finite element meshes
+//! and embedding the resulting line cells into continuum meshes.
+//!
+//! # References
+//!
+//! * Durand, R., Farias, M. M., and Pedroso, D. M. (2015) Computing intersections between
+//!   non-compatible curves and finite elements, Computational Mechanics, 56(3):463–475,
+//!   <https://doi.org/10.1007/s00466-015-1181-y>
+//! * Durand, R., Farias, M. M., Pedroso, D. M., and Meschke, G. (2021) Reinforcing bars modeling
+//!   using a rod–solid interface element without the need for mesh compatibility, Finite Elements
+//!   in Analysis and Design, 197:103634, <https://doi.org/10.1016/j.finel.2021.103634>
+
 use crate::mesh::{Cell, CellId, CellMarker, GridCells, Mesh, Point, PointId, PointMarker};
 use crate::shapes::GeoKind;
 use crate::StrError;
@@ -196,11 +208,14 @@ impl Curve {
 
 /// Holds options for the computation of intersections between curves and cells
 ///
-/// # Reference
+/// # References
 ///
-/// * Durand, Farias, and Pedroso (2015) Computing intersections between
-///   non-compatible curves and finite elements, Computational Mechanics;
-///   DOI=10.1007/s00466-015-1181-y
+/// * Durand, R., Farias, M. M., and Pedroso, D. M. (2015) Computing intersections between
+///   non-compatible curves and finite elements, Computational Mechanics, 56(3):463–475,
+///   <https://doi.org/10.1007/s00466-015-1181-y>
+/// * Durand, R., Farias, M. M., Pedroso, D. M., and Meschke, G. (2021) Reinforcing bars modeling
+///   using a rod–solid interface element without the need for mesh compatibility, Finite Elements
+///   in Analysis and Design, 197:103634, <https://doi.org/10.1016/j.finel.2021.103634>
 #[derive(Clone, Copy, Debug)]
 pub struct IntersectCurveOptions {
     /// Kind of the generated line cells: Lin2, Lin3, Lin4, or Lin5 (default = Lin2)
@@ -393,11 +408,14 @@ pub struct EmbeddedCurveSegment {
 /// * `curve` -- the curve
 /// * `opts` -- the options
 ///
-/// # Reference
+/// # References
 ///
-/// * Durand, Farias, and Pedroso (2015) Computing intersections between
-///   non-compatible curves and finite elements, Computational Mechanics;
-///   DOI=10.1007/s00466-015-1181-y
+/// * Durand, R., Farias, M. M., and Pedroso, D. M. (2015) Computing intersections between
+///   non-compatible curves and finite elements, Computational Mechanics, 56(3):463–475,
+///   <https://doi.org/10.1007/s00466-015-1181-y>
+/// * Durand, R., Farias, M. M., Pedroso, D. M., and Meschke, G. (2021) Reinforcing bars modeling
+///   using a rod–solid interface element without the need for mesh compatibility, Finite Elements
+///   in Analysis and Design, 197:103634, <https://doi.org/10.1016/j.finel.2021.103634>
 pub fn intersect_curve(
     grid: &GridCells,
     curve: &Curve,
@@ -556,6 +574,15 @@ fn intersect_piece(
 /// # Output
 ///
 /// Returns the list of generated line cells, with the containing cell of the original mesh.
+///
+/// # References
+///
+/// * Durand, R., Farias, M. M., and Pedroso, D. M. (2015) Computing intersections between
+///   non-compatible curves and finite elements, Computational Mechanics, 56(3):463–475,
+///   <https://doi.org/10.1007/s00466-015-1181-y>
+/// * Durand, R., Farias, M. M., Pedroso, D. M., and Meschke, G. (2021) Reinforcing bars modeling
+///   using a rod–solid interface element without the need for mesh compatibility, Finite Elements
+///   in Analysis and Design, 197:103634, <https://doi.org/10.1016/j.finel.2021.103634>
 ///
 /// # Examples
 ///

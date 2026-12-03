@@ -90,11 +90,14 @@ type BboxMinMax = Vec<Vec<f64>>; // [ndim][N_MIN_MAX]
 /// function ([GeoKind::boundary_function]). The bounding box of higher-order cells is expanded
 /// by a halo (see [GRID_CELLS_HALO_RATIO]) to account for curved edges or faces.
 ///
-/// # Reference
+/// # References
 ///
-/// * Durand, Farias, and Pedroso (2015) Computing intersections between
-///   non-compatible curves and finite elements, Computational Mechanics;
-///   DOI=10.1007/s00466-015-1181-y
+/// * Durand, R., Farias, M. M., and Pedroso, D. M. (2015) Computing intersections between
+///   non-compatible curves and finite elements, Computational Mechanics, 56(3):463–475,
+///   <https://doi.org/10.1007/s00466-015-1181-y>
+/// * Durand, R., Farias, M. M., Pedroso, D. M., and Meschke, G. (2021) Reinforcing bars modeling
+///   using a rod–solid interface element without the need for mesh compatibility, Finite Elements
+///   in Analysis and Design, 197:103634, <https://doi.org/10.1016/j.finel.2021.103634>
 pub struct GridCells<'a> {
     mesh: &'a Mesh,                  // the mesh
     ndiv: Vec<usize>,                // (ndim) number of divisions along each direction

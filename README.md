@@ -19,6 +19,7 @@
 - [Comparing figures](#comparing-figures)
   - [Usage](#usage)
 - [Roadmap](#roadmap)
+- [References](#references)
 - [Appendix A - Shapes and local numbering of nodes](#appendix-a---shapes-and-local-numbering-of-nodes)
   - [Lines (Lin)](#lines-lin)
   - [Triangles (Tri)](#triangles-tri)
@@ -31,7 +32,7 @@
 
 ## Introduction
 
-This crate contains structures and functions for geometry computations, generate meshes, and perform numerical integration for finite element analyses (FEM/FEA).
+This crate contains structures and functions for geometry computations, mesh generation and manipulation (including computing intersections between non-compatible curves and continuum meshes for embedded reinforcements), and numerical integration for finite element analyses (FEM/FEA).
 
 ### Documentation
 
@@ -310,6 +311,15 @@ Raster mode requires `numpy` and `Pillow` in addition to a SVG rasteriser.
 - [x] Add tests for the numerical integrations
 - [x] Implement triangle and tetrahedron generators
 - [x] Implement drawing functions
+
+
+
+## References
+
+Curve–mesh intersection and non-compatible embedding of 1D curves (such as reinforcing bars) into 2D and 3D finite element meshes follow:
+
+1. Durand, R., Farias, M. M., and Pedroso, D. M. (2015) Computing intersections between non-compatible curves and finite elements, *Computational Mechanics*, 56(3):463–475. [https://doi.org/10.1007/s00466-015-1181-y](https://doi.org/10.1007/s00466-015-1181-y)
+2. Durand, R., Farias, M. M., Pedroso, D. M., and Meschke, G. (2021) Reinforcing bars modeling using a rod–solid interface element without the need for mesh compatibility, *Finite Elements in Analysis and Design*, 197:103634. [https://doi.org/10.1016/j.finel.2021.103634](https://doi.org/10.1016/j.finel.2021.103634)
 
 
 

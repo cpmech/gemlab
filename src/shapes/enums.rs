@@ -1273,11 +1273,14 @@ impl GeoKind {
     ///
     /// A panic will occur if `ksi.len() < geo_ndim`.
     ///
-    /// # Reference
+    /// # References
     ///
-    /// * Durand, Farias, and Pedroso (2015) Computing intersections between
-    ///   non-compatible curves and finite elements, Computational Mechanics;
-    ///   DOI=10.1007/s00466-015-1181-y
+    /// * Durand, R., Farias, M. M., and Pedroso, D. M. (2015) Computing intersections between
+    ///   non-compatible curves and finite elements, Computational Mechanics, 56(3):463–475,
+    ///   <https://doi.org/10.1007/s00466-015-1181-y>
+    /// * Durand, R., Farias, M. M., Pedroso, D. M., and Meschke, G. (2021) Reinforcing bars modeling
+    ///   using a rod–solid interface element without the need for mesh compatibility, Finite Elements
+    ///   in Analysis and Design, 197:103634, <https://doi.org/10.1016/j.finel.2021.103634>
     ///
     /// # Examples
     ///
