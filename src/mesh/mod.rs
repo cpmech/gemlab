@@ -56,6 +56,10 @@ mod samples;
 mod triangulate_surface;
 mod write_text_file;
 
+pub use algorithms::{
+    embed_curves, intersect_curve, BisectionTrial, Curve, CurveFn, CurveIntersection, CurveSegment,
+    EmbeddedCurveSegment, IntersectCurveOptions,
+};
 pub use as_cell::*;
 pub use block::*;
 pub use blocks2d::*;

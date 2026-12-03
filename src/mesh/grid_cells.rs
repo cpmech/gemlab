@@ -1,12 +1,13 @@
 use super::draw::canvas2d::{draw_cell_outline, draw_lattice, edge_path, parse_color};
 use super::draw::{Camera3D, Canvas, Layout, Stroke};
 use super::Mesh;
-use crate::geometry::{in_tetrahedron, in_triangle, tetrahedron_coords, triangle_coords};
+use crate::geometry::{tetrahedron_coords, triangle_coords};
 use crate::shapes::GeoKind;
 use crate::util::calc_container_key;
 use crate::StrError;
 use figsvg::{Anchor, MEDIUM_PX};
 use russell_stat::Histogram;
+use russell_tensor::Tensor1;
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write};
 
@@ -39,6 +40,25 @@ pub const GRID_CELLS_LARGE_CUTOFF: f64 = 0.75;
 /// The value must be from zero to one.
 pub const GRID_CELLS_LARGE_PCT: f64 = 0.2;
 
+/// Default tolerance on the boundary function to accept points on (or very near) the boundary of a cell
+///
+/// A point `x` is inside a cell if `f(ξ(x)) ≥ -tol`, where `f` is the boundary function (see
+/// [GeoKind::boundary_function]) and `ξ(x)` are the reference coordinates of `x`.
+pub const GRID_CELLS_BOUNDARY_TOL: f64 = 1e-10;
+
+/// Ratio of the largest bounding-box length used to expand the bounding box of higher-order cells
+///
+/// The edges and faces of higher-order cells (e.g., Qua8 or Hex20) may be curved and bulge out of
+/// the bounding box of the cell nodes. Thus, the bounding box is expanded by this ratio of its
+/// largest length (the "halo"). The value 0.1 follows Durand, Farias, and Pedroso (2015).
+pub const GRID_CELLS_HALO_RATIO: f64 = 0.1;
+
+/// Maximum number of iterations of the inverse isoparametric mapping
+const INVERSE_MAP_NIT_MAX: usize = 30;
+
+/// Factor multiplying the machine epsilon and the length scale to give the tolerance of the inverse mapping
+const INVERSE_MAP_TOL_FACTOR: f64 = 1e3;
+
 /// Specifies the key of containers (or bins in the grid)
 type ContainerKey = usize;
 
@@ -59,6 +79,17 @@ type BboxMinMax = Vec<Vec<f64>>; // [ndim][N_MIN_MAX]
 
 /// Implements a grid for fast searching cells where a point falls in
 ///
+/// All 2D and 3D cell kinds are supported, including the higher-order shapes with curved edges
+/// or faces. Only cells with `geo_ndim = space_ndim` are inserted into the grid; other cells such
+/// as lines (rods, cables) or shells in 3D are ignored. Thus, a point is never located in a line
+/// cell, even if the mesh already contains line cells embedded into the continuum cells.
+///
+/// The fast barycentric formulas are employed for Tri3 and Tet4. For the other kinds, the
+/// reference coordinates `ξ(x)` are computed by the inverse isoparametric mapping
+/// ([crate::shapes::Scratchpad::approximate_ksi]) and the point is located with the boundary
+/// function ([GeoKind::boundary_function]). The bounding box of higher-order cells is expanded
+/// by a halo (see [GRID_CELLS_HALO_RATIO]) to account for curved edges or faces.
+///
 /// # Reference
 ///
 /// * Durand, Farias, and Pedroso (2015) Computing intersections between
@@ -70,9 +101,13 @@ pub struct GridCells<'a> {
     xmin: Vec<f64>,                  // (ndim) min values
     xmax: Vec<f64>,                  // (ndim) max values
     side_length: f64,                // side length of a container
-    bounding_boxes: Vec<BboxMinMax>, // (ncell) bounding boxes
+    bounding_boxes: Vec<BboxMinMax>, // (ncell) bounding boxes of the cell nodes
+    halos: Vec<f64>,                 // (ncell) expansion of the bounding boxes (zero for multilinear cells)
+    active: Vec<bool>,               // (ncell) indicates the cells with geo_ndim = space_ndim
     containers: Containers,          // structure to hold all items
     large_cells: Container,          // holds the CellId of large cells
+    tolerance: f64,                  // tolerance to expand bounding boxes when checking points
+    boundary_tol: f64,               // tolerance on the boundary function
 }
 
 impl<'a> GridCells<'a> {
@@ -89,6 +124,12 @@ impl<'a> GridCells<'a> {
     ///     - If None, [GRID_CELLS_LARGE_CUTOFF] is used
     /// * `large_pct` -- is the ratio (percentage) of allowed large cells; e.g. 0.2
     ///     - If None, [GRID_CELLS_LARGE_PCT] is used
+    ///
+    /// # Notes
+    ///
+    /// 1. Only cells with `geo_ndim = space_ndim` are inserted into the grid (e.g., Lin cells are ignored)
+    /// 2. The mesh must have at least one cell with `geo_ndim = space_ndim`
+    /// 3. The tolerance on the boundary function is [GRID_CELLS_BOUNDARY_TOL]; see [GridCells::set_boundary_tol]
     pub fn new(
         mesh: &'a Mesh,
         tolerance: Option<f64>,
@@ -142,17 +183,15 @@ impl<'a> GridCells<'a> {
         let mut xmax = vec![f64::MIN; ndim];
         let mut x_min_max = vec![vec![0.0; N_MIN_MAX]; ndim];
         let mut bbox_largest = vec![f64::MIN; ndim];
-        let mut bounding_boxes = Vec::new();
+        let mut bounding_boxes = Vec::with_capacity(ncell);
+        let mut halos = vec![0.0; ncell];
+        let mut active = vec![false; ncell];
+        let mut nactive = 0;
         for cell in &mesh.cells {
             for m in 0..cell.points.len() {
                 let point_id = cell.points[m];
                 for i in 0..ndim {
-                    // coords
                     x[i] = mesh.points[point_id].coords[i];
-                    // limits
-                    xmin[i] = f64::min(xmin[i], x[i]);
-                    xmax[i] = f64::max(xmax[i], x[i]);
-                    // bounding box
                     if m == 0 {
                         x_min_max[i][I_MIN] = x[i];
                         x_min_max[i][I_MAX] = x[i];
@@ -162,12 +201,32 @@ impl<'a> GridCells<'a> {
                     }
                 }
             }
-            // largest bounding box
-            for i in 0..ndim {
-                bbox_largest[i] = f64::max(bbox_largest[i], x_min_max[i][I_MAX] - x_min_max[i][I_MIN]);
+            if cell.kind.ndim() == ndim {
+                // halo
+                let halo = if cell.kind.is_multilinear() {
+                    0.0
+                } else {
+                    let mut largest_length = 0.0;
+                    for i in 0..ndim {
+                        largest_length = f64::max(largest_length, x_min_max[i][I_MAX] - x_min_max[i][I_MIN]);
+                    }
+                    GRID_CELLS_HALO_RATIO * largest_length
+                };
+                // limits and largest bounding box
+                for i in 0..ndim {
+                    xmin[i] = f64::min(xmin[i], x_min_max[i][I_MIN] - halo);
+                    xmax[i] = f64::max(xmax[i], x_min_max[i][I_MAX] + halo);
+                    bbox_largest[i] = f64::max(bbox_largest[i], x_min_max[i][I_MAX] - x_min_max[i][I_MIN] + 2.0 * halo);
+                }
+                halos[cell.id] = halo;
+                active[cell.id] = true;
+                nactive += 1;
             }
             // add to bounding box maps
             bounding_boxes.push(x_min_max.clone());
+        }
+        if nactive == 0 {
+            return Err("the mesh must have at least one cell with geo_ndim = space_ndim");
         }
 
         // compute the largest length of the largest bounding box
@@ -180,22 +239,26 @@ impl<'a> GridCells<'a> {
         let mut bbox_large_length = f64::MIN; // largest length lower than the cutoff
         let mut large_cells = HashSet::new();
         for cell_id in 0..ncell {
+            if !active[cell_id] {
+                continue;
+            }
             let x_min_max = &bounding_boxes[cell_id];
-            let mut largest_length = x_min_max[0][I_MAX] - x_min_max[0][I_MIN];
+            let h2 = 2.0 * halos[cell_id];
+            let mut largest_length = x_min_max[0][I_MAX] - x_min_max[0][I_MIN] + h2;
             for i in 1..ndim {
-                largest_length = f64::max(largest_length, x_min_max[i][I_MAX] - x_min_max[i][I_MIN]);
+                largest_length = f64::max(largest_length, x_min_max[i][I_MAX] - x_min_max[i][I_MIN] + h2);
             }
             if largest_length >= large_cells_cutoff * bbox_largest_length {
                 large_cells.insert(cell_id);
             } else {
                 for i in 0..ndim {
-                    bbox_large_length = f64::max(bbox_large_length, x_min_max[i][I_MAX] - x_min_max[i][I_MIN]);
+                    bbox_large_length = f64::max(bbox_large_length, x_min_max[i][I_MAX] - x_min_max[i][I_MIN] + h2);
                 }
             }
         }
 
         // make the side_length equal to the largest bounding box dimension
-        let pct = (large_cells.len() as f64) / (ncell as f64);
+        let pct = (large_cells.len() as f64) / (nactive as f64);
         let mut side_length = if pct <= large_cells_pct {
             bbox_large_length // use the largest length lower than the cutoff
         } else {
@@ -229,17 +292,19 @@ impl<'a> GridCells<'a> {
         // insert (not large) cells into containers
         let mut containers = HashMap::new();
         for cell_id in 0..ncell {
-            if large_cells.contains(&cell_id) {
-                continue; // skip large cells
+            if !active[cell_id] || large_cells.contains(&cell_id) {
+                continue; // skip inactive and large cells
             }
             let x_min_max = &bounding_boxes[cell_id];
+            let halo = halos[cell_id];
             for r in 0..N_MIN_MAX {
                 for s in 0..N_MIN_MAX {
                     for t in 0..(ndim - 1) {
-                        x[0] = x_min_max[0][r];
-                        x[1] = x_min_max[1][s];
+                        let sign = |k: usize| if k == I_MIN { -1.0 } else { 1.0 };
+                        x[0] = x_min_max[0][r] + sign(r) * halo;
+                        x[1] = x_min_max[1][s] + sign(s) * halo;
                         if ndim == 3 {
-                            x[2] = x_min_max[2][t];
+                            x[2] = x_min_max[2][t] + sign(t) * halo;
                         }
                         let key = calc_container_key(ndim, side_length, &ndiv, &xmin, &x);
                         let container = containers.entry(key).or_insert(HashSet::new());
@@ -257,38 +322,137 @@ impl<'a> GridCells<'a> {
             xmax,
             side_length,
             bounding_boxes,
+            halos,
+            active,
             containers,
             large_cells,
+            tolerance,
+            boundary_tol: GRID_CELLS_BOUNDARY_TOL,
         })
     }
 
-    /// Checks whether point is in cell or not
-    fn in_cell(&self, ksi_or_zeta: &mut [f64], x: &[f64], cell_id: CellId) -> bool {
+    /// Sets the tolerance on the boundary function to accept points on (or very near) the boundary of a cell
+    ///
+    /// A point `x` is inside a cell if `f(ξ(x)) ≥ -tol`, where `f` is the boundary function
+    /// (see [GeoKind::boundary_function]). The default value is [GRID_CELLS_BOUNDARY_TOL].
+    pub fn set_boundary_tol(&mut self, tol: f64) -> Result<&mut Self, StrError> {
+        if tol < 0.0 {
+            return Err("boundary_tol must be ≥ 0.0");
+        }
+        self.boundary_tol = tol;
+        Ok(self)
+    }
+
+    /// Returns the tolerance on the boundary function
+    pub fn boundary_tol(&self) -> f64 {
+        self.boundary_tol
+    }
+
+    /// Returns the space dimension of the mesh
+    pub fn ndim(&self) -> usize {
+        self.mesh.ndim
+    }
+
+    /// Computes the boundary function value of a point with respect to a cell
+    ///
+    /// The boundary function `f(ξ(x))` is positive if `x` is inside the cell, zero if `x` is on
+    /// the boundary of the cell, and negative if `x` is outside the cell (see [GeoKind::boundary_function]).
+    ///
+    /// # Input
+    ///
+    /// * `x` -- (ndim) the point coordinates
+    /// * `cell_id` -- the cell
+    ///
+    /// # Output
+    ///
+    /// * `ksi_or_zeta` -- (len ≥ ndim + 1) If Tri3 or Tet4, returns zeta (ndim + 1); Otherwise returns ksi (ndim).
+    ///   `ksi` are the natural coordinates and `zeta` are the triangle/tetrahedron coordinates
+    /// * Returns `None` if the cell is not a continuum cell (`geo_ndim ≠ space_ndim`), the point
+    ///   is outside the bounding box (expanded by the halo and tolerances) of the cell, or the
+    ///   inverse mapping fails to converge (a point far outside a distorted cell)
+    ///
+    /// # Panics
+    ///
+    /// A panic will occur if the dimensions of `ksi_or_zeta` or `x` are incorrect or `cell_id` is out of bounds.
+    pub fn boundary_value(&self, ksi_or_zeta: &mut [f64], x: &[f64], cell_id: CellId) -> Option<f64> {
+        if !self.active[cell_id] {
+            return None;
+        }
+        let ndim = self.mesh.ndim;
         let x_min_max = &self.bounding_boxes[cell_id];
-        for i in 0..self.mesh.ndim {
-            if x[i] < x_min_max[i][I_MIN] || x[i] > x_min_max[i][I_MAX] {
-                return false; // outside the bounding box
+        let mut largest_length = 0.0;
+        for i in 0..ndim {
+            largest_length = f64::max(largest_length, x_min_max[i][I_MAX] - x_min_max[i][I_MIN]);
+        }
+        let margin = self.halos[cell_id] + self.tolerance + 2.0 * self.boundary_tol * largest_length;
+        for i in 0..ndim {
+            if x[i] < x_min_max[i][I_MIN] - margin || x[i] > x_min_max[i][I_MAX] + margin {
+                return None; // outside the bounding box
             }
         }
         let cell = &self.mesh.cells[cell_id];
-        if cell.kind == GeoKind::Tri3 {
-            let xa = &self.mesh.points[cell.points[0]].coords;
-            let xb = &self.mesh.points[cell.points[1]].coords;
-            let xc = &self.mesh.points[cell.points[2]].coords;
-            triangle_coords(ksi_or_zeta, xa, xb, xc, x);
-            return in_triangle(ksi_or_zeta);
+        match cell.kind {
+            GeoKind::Tri3 => {
+                let xa = &self.mesh.points[cell.points[0]].coords;
+                let xb = &self.mesh.points[cell.points[1]].coords;
+                let xc = &self.mesh.points[cell.points[2]].coords;
+                triangle_coords(ksi_or_zeta, xa, xb, xc, x);
+                Some(f64::min(f64::min(ksi_or_zeta[0], ksi_or_zeta[1]), ksi_or_zeta[2]))
+            }
+            GeoKind::Tet4 => {
+                let xa = &self.mesh.points[cell.points[0]].coords;
+                let xb = &self.mesh.points[cell.points[1]].coords;
+                let xc = &self.mesh.points[cell.points[2]].coords;
+                let xd = &self.mesh.points[cell.points[3]].coords;
+                tetrahedron_coords(ksi_or_zeta, xa, xb, xc, xd, x);
+                Some(f64::min(
+                    f64::min(ksi_or_zeta[0], ksi_or_zeta[1]),
+                    f64::min(ksi_or_zeta[2], ksi_or_zeta[3]),
+                ))
+            }
+            _ => {
+                let mut pad = self.mesh.get_pad(cell_id);
+                let xx = if ndim == 2 {
+                    Tensor1::from(&[x[0], x[1], 0.0])
+                } else {
+                    Tensor1::from(&[x[0], x[1], x[2]])
+                };
+                let mut scale = largest_length;
+                for i in 0..ndim {
+                    scale = f64::max(scale, f64::abs(x[i]));
+                }
+                let tol = INVERSE_MAP_TOL_FACTOR * f64::EPSILON * scale;
+                match pad.approximate_ksi(&mut ksi_or_zeta[..ndim], &xx, INVERSE_MAP_NIT_MAX, tol) {
+                    Ok(_) => Some(cell.kind.boundary_function(ksi_or_zeta)),
+                    Err(_) => None,
+                }
+            }
         }
-        if cell.kind == GeoKind::Tet4 {
-            let xa = &self.mesh.points[cell.points[0]].coords;
-            let xb = &self.mesh.points[cell.points[1]].coords;
-            let xc = &self.mesh.points[cell.points[2]].coords;
-            let xd = &self.mesh.points[cell.points[3]].coords;
-            tetrahedron_coords(ksi_or_zeta, xa, xb, xc, xd, x);
-            return in_tetrahedron(ksi_or_zeta);
-        }
+    }
 
-        // TODO: handle other cell kinds
-        panic!("GridCells can only handle Tri3 and Tet4 cells at the moment");
+    /// Checks whether a point is in a cell or not
+    ///
+    /// The point `x` is inside the cell if `f(ξ(x)) ≥ -boundary_tol`, where `f` is the boundary
+    /// function (see [GridCells::boundary_value] and [GridCells::set_boundary_tol]).
+    ///
+    /// # Input
+    ///
+    /// * `x` -- (ndim) the point coordinates
+    /// * `cell_id` -- the cell
+    ///
+    /// # Output
+    ///
+    /// * `ksi_or_zeta` -- (len ≥ ndim + 1) If Tri3 or Tet4, returns zeta (ndim + 1); Otherwise returns ksi (ndim).
+    /// * Returns true if the point is inside the cell (or on its boundary)
+    ///
+    /// # Panics
+    ///
+    /// A panic will occur if the dimensions of `ksi_or_zeta` or `x` are incorrect or `cell_id` is out of bounds.
+    pub fn in_cell(&self, ksi_or_zeta: &mut [f64], x: &[f64], cell_id: CellId) -> bool {
+        match self.boundary_value(ksi_or_zeta, x, cell_id) {
+            Some(f) => f >= -self.boundary_tol,
+            None => false,
+        }
     }
 
     /// Searches the cell where the given point falls in
@@ -342,6 +506,106 @@ impl<'a> GridCells<'a> {
 
         // not found
         Ok(None)
+    }
+
+    /// Searches the cell where the given point falls in, optionally excluding a cell
+    ///
+    /// Unlike [GridCells::search], this function:
+    ///
+    /// 1. Evaluates all candidate cells and returns the one in which the point is the most interior
+    ///    (the largest boundary function value); ties are broken by the smallest cell id. Thus, the
+    ///    result is deterministic when the point lies on the boundary shared by several cells.
+    /// 2. Skips the `excluded` cell (e.g., the cell that a curve has just left).
+    /// 3. Falls back to a search over all continuum cells if no cell is found in the container
+    ///    (e.g., when a point grazes the edge of a container).
+    ///
+    /// # Input
+    ///
+    /// * `x` -- (ndim) the point coordinates
+    /// * `excluded` -- a cell to be excluded from the search
+    ///
+    /// # Output
+    ///
+    /// * `ksi_or_zeta` -- (len = 4) If Tri3 or Tet4, returns zeta; Otherwise returns ksi.
+    ///   `ksi` are the natural coordinates (ndim) and `zeta` are the triangle/tetrahedron coordinates (ndim+1)
+    /// * returns the index of the cell or None if no cell contains the point
+    pub fn search_excluding(
+        &self,
+        ksi_or_zeta: &mut [f64],
+        x: &[f64],
+        excluded: Option<CellId>,
+    ) -> Result<Option<CellId>, StrError> {
+        // check
+        if ksi_or_zeta.len() != 4 {
+            return Err("length of ksi_or_zeta must be equal to 4");
+        }
+        if x.len() != self.mesh.ndim {
+            return Err("length of x must be equal to ndim");
+        }
+
+        // check if the point is out-of-bounds
+        let ndim = self.mesh.ndim;
+        for i in 0..ndim {
+            if x[i] < self.xmin[i] || x[i] > self.xmax[i] {
+                return Err("given point coordinates are outside the grid");
+            }
+        }
+
+        // collect the candidates in deterministic order
+        let key = calc_container_key(ndim, self.side_length, &self.ndiv, &self.xmin, x);
+        let mut candidates: Vec<CellId> = self.large_cells.iter().copied().collect();
+        if let Some(container) = self.containers.get(&key) {
+            candidates.extend(container.iter().copied());
+        }
+        candidates.sort();
+
+        // find the best cell among the candidates
+        let mut best = self.find_best(ksi_or_zeta, x, excluded, candidates.into_iter());
+
+        // fall back to all cells
+        if best.is_none() {
+            best = self.find_best(ksi_or_zeta, x, excluded, 0..self.mesh.cells.len());
+        }
+        Ok(best)
+    }
+
+    /// Finds the cell with the largest boundary function value (deterministic)
+    fn find_best<I>(
+        &self,
+        ksi_or_zeta: &mut [f64],
+        x: &[f64],
+        excluded: Option<CellId>,
+        candidates: I,
+    ) -> Option<CellId>
+    where
+        I: Iterator<Item = CellId>,
+    {
+        let mut best: Option<(CellId, f64)> = None;
+        let mut best_ksi_or_zeta = [0.0; 4];
+        for cell_id in candidates {
+            if Some(cell_id) == excluded {
+                continue;
+            }
+            if let Some(f) = self.boundary_value(ksi_or_zeta, x, cell_id) {
+                if f >= -self.boundary_tol {
+                    let better = match best {
+                        Some((_, f_best)) => f > f_best,
+                        None => true,
+                    };
+                    if better {
+                        best = Some((cell_id, f));
+                        best_ksi_or_zeta.copy_from_slice(&ksi_or_zeta[..4]);
+                    }
+                }
+            }
+        }
+        match best {
+            Some((cell_id, _)) => {
+                ksi_or_zeta[..4].copy_from_slice(&best_ksi_or_zeta);
+                Some(cell_id)
+            }
+            None => None,
+        }
     }
 
     /// Returns the grid limits (xmin,xmax)
@@ -603,8 +867,284 @@ fn draw_cell_3d(
 mod tests {
     use super::GridCells;
     use crate::mesh::draw::{Camera3D, Canvas, Layout};
-    use crate::mesh::{Cell, Mesh, Point, Samples, GRID_CELLS_BORDER_TOL, GRID_CELLS_TOLERANCE};
+    use crate::mesh::{
+        Cell, Mesh, Point, Samples, Structured, Unstructured, GRID_CELLS_BORDER_TOL, GRID_CELLS_TOLERANCE,
+    };
     use crate::shapes::GeoKind;
+    use russell_lab::array_approx_eq;
+    use russell_tensor::Tensor1;
+    use serial_test::serial; // because the trigen/tetgen C libraries are not thread-safe
+
+    /// Generates a quarter-ring mesh (curved cells) with the given kind
+    fn quarter_ring(kind: GeoKind) -> Mesh {
+        let (rmin, rmax) = (1.0, 2.0);
+        if kind == GeoKind::Tet20 {
+            // single distorted cell (curved edges and faces) because tetgen generates up to Tet10 only
+            let points = (0..kind.nnode())
+                .map(|m| {
+                    let r = kind.reference_coords(m);
+                    let coords = vec![
+                        1.0 + 2.0 * r[0] + 0.1 * f64::sin(3.0 * r[1]),
+                        1.0 + 2.0 * r[1] + 0.1 * f64::sin(3.0 * r[2]),
+                        0.5 * r[2] + 0.05 * f64::sin(3.0 * r[0]),
+                    ];
+                    Point {
+                        id: m,
+                        marker: 0,
+                        coords,
+                    }
+                })
+                .collect();
+            let cells = vec![Cell {
+                id: 0,
+                marker: 1,
+                kind,
+                points: (0..kind.nnode()).collect(),
+            }];
+            return Mesh {
+                ndim: 3,
+                points,
+                cells,
+                marked_edges: Vec::new(),
+                marked_faces: Vec::new(),
+            };
+        }
+        if kind.is_tri_or_tet() {
+            if kind.ndim() == 2 {
+                Unstructured::quarter_ring_2d(rmin, rmax, 2, 3, kind, None, false).unwrap()
+            } else {
+                Unstructured::quarter_ring_3d(rmin, rmax, 0.5, 2, 3, kind, None, false).unwrap()
+            }
+        } else if kind.ndim() == 2 {
+            Structured::quarter_ring_2d(rmin, rmax, &[1.0, 1.0], 3, kind, false).unwrap()
+        } else {
+            Structured::quarter_ring_3d(rmin, rmax, 0.5, &[1.0, 1.0], 3, 1, kind, false).unwrap()
+        }
+    }
+
+    /// Returns reference points strictly inside the reference domain
+    fn interior_ref_points(kind: GeoKind) -> Vec<Vec<f64>> {
+        let ndim = kind.ndim();
+        let centroid = if kind.is_tri_or_tet() {
+            vec![1.0 / ((ndim + 1) as f64); ndim]
+        } else {
+            vec![0.0; ndim]
+        };
+        let mut points = vec![centroid.clone()];
+        for m in 0..kind.nnode() {
+            let node = kind.reference_coords(m);
+            points.push((0..ndim).map(|i| 0.8 * node[i] + 0.2 * centroid[i]).collect());
+        }
+        points
+    }
+
+    const CONTINUUM_KINDS: [GeoKind; 16] = [
+        GeoKind::Tri3,
+        GeoKind::Tri6,
+        GeoKind::Tri10,
+        GeoKind::Tri15,
+        GeoKind::Qua4,
+        GeoKind::Qua8,
+        GeoKind::Qua9,
+        GeoKind::Qua12,
+        GeoKind::Qua16,
+        GeoKind::Qua17,
+        GeoKind::Tet4,
+        GeoKind::Tet10,
+        GeoKind::Tet20,
+        GeoKind::Hex8,
+        GeoKind::Hex20,
+        GeoKind::Hex32,
+    ];
+
+    #[test]
+    #[serial]
+    fn search_works_with_all_continuum_kinds() {
+        for kind in CONTINUUM_KINDS {
+            let mesh = quarter_ring(kind);
+            let ndim = mesh.ndim;
+            let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+            let mut ksi_or_zeta = vec![0.0; 4];
+            let mut x = Tensor1::new();
+            for cell in &mesh.cells {
+                let mut pad = mesh.get_pad(cell.id);
+                for ksi in interior_ref_points(kind) {
+                    pad.calc_coords(&mut x, &ksi).unwrap();
+                    let xv: Vec<f64> = (0..ndim).map(|i| x.get(i)).collect();
+                    let xx = xv.as_slice();
+                    // the cell is found (the point is strictly inside)
+                    assert_eq!(grid.search(&mut ksi_or_zeta, xx).unwrap(), Some(cell.id), "{:?}", kind);
+                    assert_eq!(
+                        grid.search_excluding(&mut ksi_or_zeta, xx, None).unwrap(),
+                        Some(cell.id),
+                        "{:?}",
+                        kind
+                    );
+                    if kind != GeoKind::Tri3 && kind != GeoKind::Tet4 {
+                        array_approx_eq(&ksi_or_zeta[..ndim], &ksi, 1e-10);
+                    }
+                    // no other cell contains this point
+                    assert_eq!(
+                        grid.search_excluding(&mut ksi_or_zeta, xx, Some(cell.id)).unwrap(),
+                        None
+                    );
+                    // the boundary function is positive
+                    assert!(grid.boundary_value(&mut ksi_or_zeta, xx, cell.id).unwrap() > 0.0);
+                }
+            }
+            // points outside the mesh (in the hole and beyond the outer radius)
+            if kind == GeoKind::Tet20 {
+                continue; // single cell
+            }
+            let mut hole = vec![0.4, 0.4, 0.25];
+            let mut outer = vec![1.6, 1.6, 0.25];
+            hole.truncate(ndim);
+            outer.truncate(ndim);
+            assert_eq!(grid.search(&mut ksi_or_zeta, &hole).unwrap(), None);
+            assert_eq!(grid.search_excluding(&mut ksi_or_zeta, &hole, None).unwrap(), None);
+            assert_eq!(grid.search(&mut ksi_or_zeta, &outer).unwrap(), None);
+            assert_eq!(grid.search_excluding(&mut ksi_or_zeta, &outer, None).unwrap(), None);
+        }
+    }
+
+    #[test]
+    #[serial]
+    fn search_works_on_curved_boundaries() {
+        // points just inside the curved outer boundary (r = 2) are found in the higher-order cells
+        for kind in [
+            GeoKind::Qua8,
+            GeoKind::Qua17,
+            GeoKind::Hex20,
+            GeoKind::Tri6,
+            GeoKind::Tet10,
+        ] {
+            let mesh = quarter_ring(kind);
+            let ndim = mesh.ndim;
+            let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+            let mut ksi_or_zeta = vec![0.0; 4];
+            let r = 2.0 - 1e-3;
+            for alpha in [0.1, 0.3, 0.7, 1.0, 1.4] {
+                let mut x = vec![r * f64::cos(alpha), r * f64::sin(alpha), 0.25];
+                x.truncate(ndim);
+                assert!(grid.search(&mut ksi_or_zeta, &x).unwrap().is_some(), "{:?}", kind);
+            }
+        }
+    }
+
+    #[test]
+    fn search_works_with_bulging_qua8() {
+        // The right edge is a parabola through (1.0,0.0), (1.45,0.5), (1.4,1.0)
+        // x(η) = 1.45 + 0.2 η - 0.25 η², which reaches 1.49 at η = 0.4
+        // Thus, the cell bulges out of the bounding box of its nodes (max x = 1.45)
+        #[rustfmt::skip]
+        let mesh = Mesh {
+            ndim: 2,
+            points: vec![
+                Point { id: 0, marker: 0, coords: vec![0.0, 0.0] },
+                Point { id: 1, marker: 0, coords: vec![1.0, 0.0] },
+                Point { id: 2, marker: 0, coords: vec![1.4, 1.0] },
+                Point { id: 3, marker: 0, coords: vec![0.0, 1.0] },
+                Point { id: 4, marker: 0, coords: vec![0.5, 0.0] },
+                Point { id: 5, marker: 0, coords: vec![1.45, 0.5] },
+                Point { id: 6, marker: 0, coords: vec![0.7, 1.0] },
+                Point { id: 7, marker: 0, coords: vec![0.0, 0.5] },
+            ],
+            cells: vec![
+                Cell { id: 0, marker: 1, kind: GeoKind::Qua8, points: vec![0, 1, 2, 3, 4, 5, 6, 7] },
+            ],
+            marked_edges: Vec::new(),
+            marked_faces: Vec::new(),
+        };
+        let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        let mut pad = mesh.get_pad(0);
+        let mut x = Tensor1::new();
+        pad.calc_coords(&mut x, &[0.99, 0.4]).unwrap();
+        assert!(x.get(0) > 1.45); // outside the bounding box of the nodes
+        let mut ksi = vec![0.0; 4];
+        assert_eq!(grid.search(&mut ksi, &[x.get(0), x.get(1)]).unwrap(), Some(0));
+        array_approx_eq(&ksi[..2], &[0.99, 0.4], 1e-12);
+        let f = grid.boundary_value(&mut ksi, &[x.get(0), x.get(1)], 0).unwrap();
+        assert!(f > 0.0 && f < 0.0101);
+        // just outside the curved edge
+        pad.calc_coords(&mut x, &[1.01, 0.4]).unwrap();
+        assert_eq!(grid.search(&mut ksi, &[x.get(0), x.get(1)]).unwrap(), None);
+        assert!(!grid.in_cell(&mut ksi, &[x.get(0), x.get(1)], 0));
+    }
+
+    #[test]
+    fn line_cells_are_ignored() {
+        // the Lin2 cell is not inserted into the grid
+        let mesh = Samples::tri3_qua4_lin2();
+        let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        let lin_ids: Vec<_> = mesh.cells.iter().filter(|c| c.kind.ndim() == 1).map(|c| c.id).collect();
+        assert!(!lin_ids.is_empty());
+        for lin in &lin_ids {
+            for container in grid.containers.values() {
+                assert!(!container.contains(lin));
+            }
+            assert!(!grid.large_cells.contains(lin));
+            let mut ksi = vec![0.0; 4];
+            let x = &mesh.points[mesh.cells[*lin].points[0]].coords;
+            assert!(!grid.in_cell(&mut ksi, x, *lin));
+            assert_eq!(grid.boundary_value(&mut ksi, x, *lin), None);
+            assert_ne!(grid.search_excluding(&mut ksi, x, None).unwrap(), Some(*lin));
+        }
+
+        // a mesh without continuum cells is rejected
+        let mesh = Samples::one_lin2();
+        assert_eq!(
+            GridCells::new(&mesh, None, None, None, None).err(),
+            Some("the mesh must have at least one cell with geo_ndim = space_ndim")
+        );
+    }
+
+    #[test]
+    fn search_excluding_works() {
+        //  3-----------2-----------5
+        //  |           |           |
+        //  |    [0]    |    [1]    |
+        //  |           |           |
+        //  0-----------1-----------4
+        let mesh = Samples::two_qua4();
+        let mut grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        let mut ksi = vec![0.0; 4];
+
+        // a point on the shared edge belongs to both cells; the smallest id wins
+        let x = &[1.0, 0.5];
+        assert_eq!(grid.search_excluding(&mut ksi, x, None).unwrap(), Some(0));
+        assert_eq!(grid.search_excluding(&mut ksi, x, Some(0)).unwrap(), Some(1));
+        array_approx_eq(&ksi[..2], &[-1.0, 0.0], 1e-15);
+        assert_eq!(grid.search_excluding(&mut ksi, x, Some(1)).unwrap(), Some(0));
+        array_approx_eq(&ksi[..2], &[1.0, 0.0], 1e-15);
+
+        // the most interior cell wins
+        assert_eq!(
+            grid.search_excluding(&mut ksi, &[1.0 + 1e-12, 0.5], None).unwrap(),
+            Some(1)
+        );
+
+        // boundary tolerance
+        let x_out = &[2.0 + 1e-6, 0.5];
+        assert_eq!(grid.search_excluding(&mut ksi, x_out, None).unwrap(), None);
+        assert_eq!(grid.set_boundary_tol(-1.0).err(), Some("boundary_tol must be ≥ 0.0"));
+        grid.set_boundary_tol(1e-5).unwrap();
+        assert_eq!(grid.boundary_tol(), 1e-5);
+        assert_eq!(grid.search_excluding(&mut ksi, x_out, None).unwrap(), Some(1));
+
+        // errors
+        assert_eq!(
+            grid.search_excluding(&mut [0.0], x, None).err(),
+            Some("length of ksi_or_zeta must be equal to 4")
+        );
+        assert_eq!(
+            grid.search_excluding(&mut ksi, &[0.0], None).err(),
+            Some("length of x must be equal to ndim")
+        );
+        assert_eq!(
+            grid.search_excluding(&mut ksi, &[10.0, 0.0], None).err(),
+            Some("given point coordinates are outside the grid")
+        );
+    }
 
     const SAVE_FIGURE: bool = false;
 

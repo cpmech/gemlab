@@ -1245,6 +1245,83 @@ impl GeoKind {
         }
     }
 
+    /// Evaluates the boundary function at the given reference coordinates
+    ///
+    /// The boundary function `f(ξ)` is positive inside the reference domain, zero on its
+    /// boundary, and negative outside. Its value approximates the distance, in reference
+    /// coordinates, from `ξ` to the nearest boundary (edge or face) of the reference domain:
+    ///
+    /// ```text
+    /// Lin: f(ξ) = 1 - |ξ₀|
+    /// Tri: f(ξ) = min(ξ₀, ξ₁, 1 - ξ₀ - ξ₁)
+    /// Qua: f(ξ) = min(1 - |ξ₀|, 1 - |ξ₁|)
+    /// Tet: f(ξ) = min(ξ₀, ξ₁, ξ₂, 1 - ξ₀ - ξ₁ - ξ₂)
+    /// Hex: f(ξ) = min(1 - |ξ₀|, 1 - |ξ₁|, 1 - |ξ₂|)
+    /// ```
+    ///
+    /// The function depends only on the class of the shape because all shapes of the same class
+    /// share the same reference domain; hence, it holds for the higher-order shapes too.
+    ///
+    /// Combined with the inverse isoparametric mapping `ξ(x)`, the boundary function tells whether
+    /// a point `x` in real space lies inside a cell, even when the cell has curved edges or faces.
+    ///
+    /// # Input
+    ///
+    /// * `ksi` -- reference coordinates with `len(ξ) ≥ geo_ndim`; extra entries are ignored
+    ///
+    /// # Panics
+    ///
+    /// A panic will occur if `ksi.len() < geo_ndim`.
+    ///
+    /// # Reference
+    ///
+    /// * Durand, Farias, and Pedroso (2015) Computing intersections between
+    ///   non-compatible curves and finite elements, Computational Mechanics;
+    ///   DOI=10.1007/s00466-015-1181-y
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use gemlab::shapes::GeoKind;
+    ///
+    /// // inside, on the boundary, and outside the reference triangle
+    /// assert_eq!(GeoKind::Tri6.boundary_function(&[0.25, 0.25]), 0.25);
+    /// assert_eq!(GeoKind::Tri6.boundary_function(&[0.5, 0.5]), 0.0);
+    /// assert_eq!(GeoKind::Tri6.boundary_function(&[-0.5, 0.25]), -0.5);
+    ///
+    /// // inside, on the boundary, and outside the reference hexahedron
+    /// assert_eq!(GeoKind::Hex20.boundary_function(&[0.0, 0.5, 0.0]), 0.5);
+    /// assert_eq!(GeoKind::Hex20.boundary_function(&[1.0, 0.0, 0.0]), 0.0);
+    /// assert_eq!(GeoKind::Hex20.boundary_function(&[0.0, 0.0, 1.5]), -0.5);
+    /// ```
+    pub fn boundary_function(&self, ksi: &[f64]) -> f64 {
+        match self.class() {
+            GeoClass::Lin => 1.0 - f64::abs(ksi[0]),
+            GeoClass::Tri => f64::min(f64::min(ksi[0], ksi[1]), 1.0 - ksi[0] - ksi[1]),
+            GeoClass::Qua => f64::min(1.0 - f64::abs(ksi[0]), 1.0 - f64::abs(ksi[1])),
+            GeoClass::Tet => f64::min(
+                f64::min(ksi[0], ksi[1]),
+                f64::min(ksi[2], 1.0 - ksi[0] - ksi[1] - ksi[2]),
+            ),
+            GeoClass::Hex => f64::min(
+                f64::min(1.0 - f64::abs(ksi[0]), 1.0 - f64::abs(ksi[1])),
+                1.0 - f64::abs(ksi[2]),
+            ),
+        }
+    }
+
+    /// Returns true if the geometry is affine (Tri3, Tet4) or multilinear (Lin2, Qua4, Hex8)
+    ///
+    /// The interpolation functions of these shapes are non-negative over the reference domain;
+    /// thus, the shape lies within the bounding box of its nodes. Higher-order shapes may bulge
+    /// out of this bounding box because their edges and faces can be curved.
+    pub fn is_multilinear(&self) -> bool {
+        matches!(
+            self,
+            GeoKind::Lin2 | GeoKind::Tri3 | GeoKind::Qua4 | GeoKind::Tet4 | GeoKind::Hex8
+        )
+    }
+
     /// Returns the VTK cell type (if available in VTK)
     pub fn vtk_type(&self) -> Option<usize> {
         const VTK_LINE: usize = 3;
@@ -2020,6 +2097,111 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn boundary_function_works() {
+        for kind in GeoKind::VALUES {
+            let ndim = kind.ndim();
+            let (ksi_min, ksi_del) = kind.ksi_min_ksi_del();
+
+            // nodes: zero on the boundary and positive at interior nodes
+            let interior: HashSet<usize> = (0..kind.n_interior_nodes()).map(|i| kind.interior_node(i)).collect();
+            for m in 0..kind.nnode() {
+                let f = kind.boundary_function(kind.reference_coords(m));
+                if interior.contains(&m) {
+                    assert!(f > 0.0, "{:?} node {} must be interior (f = {})", kind, m, f);
+                } else {
+                    assert!(
+                        f.abs() < 1e-15,
+                        "{:?} node {} must be on the boundary (f = {})",
+                        kind,
+                        m,
+                        f
+                    );
+                }
+            }
+
+            // centroid: the largest value
+            let centroid = if kind.is_tri_or_tet() {
+                vec![1.0 / ((ndim + 1) as f64); ndim]
+            } else {
+                vec![0.0; ndim]
+            };
+            let f_centroid = kind.boundary_function(&centroid);
+            let f_expected = if kind.is_tri_or_tet() {
+                1.0 / ((ndim + 1) as f64)
+            } else {
+                1.0
+            };
+            assert_eq!(f_centroid, f_expected);
+
+            // edge midpoints (2D and 3D): zero
+            if ndim > 1 {
+                for e in 0..kind.nedge() {
+                    let a = kind.reference_coords(kind.edge_node_id(e, 0));
+                    let b = kind.reference_coords(kind.edge_node_id(e, 1));
+                    let mid: Vec<_> = (0..ndim).map(|i| 0.5 * (a[i] + b[i])).collect();
+                    assert!(kind.boundary_function(&mid).abs() < 1e-15);
+                }
+            }
+
+            // face centers (3D): zero
+            if ndim == 3 {
+                for f in 0..kind.nface() {
+                    let nvert = if kind.is_tri_or_tet() { 3 } else { 4 };
+                    let mut center = vec![0.0; ndim];
+                    for i in 0..nvert {
+                        let x = kind.reference_coords(kind.face_node_id(f, i));
+                        for j in 0..ndim {
+                            center[j] += x[j] / (nvert as f64);
+                        }
+                    }
+                    assert!(kind.boundary_function(&center).abs() < 1e-15);
+                }
+            }
+
+            // exterior points: negative along each axis
+            for j in 0..ndim {
+                let mut below = centroid.clone();
+                below[j] = ksi_min - 0.25;
+                assert_eq!(kind.boundary_function(&below), -0.25);
+                let mut above = centroid.clone();
+                above[j] = ksi_min + ksi_del + 0.25;
+                assert!(kind.boundary_function(&above) < 0.0);
+            }
+
+            // extra entries are ignored
+            let mut long = centroid.clone();
+            long.push(123.0);
+            assert_eq!(kind.boundary_function(&long), f_centroid);
+        }
+
+        // particular values
+        assert_eq!(GeoKind::Lin3.boundary_function(&[0.5]), 0.5);
+        assert_eq!(GeoKind::Tri3.boundary_function(&[0.1, 0.2]), 0.1);
+        assert_eq!(GeoKind::Tri3.boundary_function(&[0.6, 0.6]), 1.0 - 1.2);
+        assert_eq!(GeoKind::Qua8.boundary_function(&[0.5, -0.75]), 0.25);
+        assert_eq!(GeoKind::Qua4.boundary_function(&[2.0, 2.0]), -1.0);
+        assert_eq!(GeoKind::Tet10.boundary_function(&[0.1, 0.2, 0.3]), 0.1);
+        assert_eq!(GeoKind::Tet4.boundary_function(&[0.5, 0.5, 0.5]), -0.5);
+        assert_eq!(GeoKind::Hex8.boundary_function(&[0.5, -0.9, 0.0]), 1.0 - 0.9);
+        assert_eq!(GeoKind::Hex32.boundary_function(&[1.0, 1.0, 1.0]), 0.0);
+    }
+
+    #[test]
+    fn is_multilinear_works() {
+        let multilinear: Vec<_> = GeoKind::VALUES.iter().filter(|k| k.is_multilinear()).collect();
+        assert_eq!(
+            multilinear,
+            &[
+                &GeoKind::Lin2,
+                &GeoKind::Tri3,
+                &GeoKind::Qua4,
+                &GeoKind::Tet4,
+                &GeoKind::Hex8
+            ]
+        );
     }
 
     #[test]
