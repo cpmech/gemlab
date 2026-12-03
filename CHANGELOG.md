@@ -5,6 +5,44 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.6.0] - 2026-12-03
+
+### Added
+
+- The curve-mesh intersection algorithm of Durand, Farias, and Pedroso (2015): `intersect_curve`
+  finds where a non-compatible curve crosses the continuum cells of a mesh, and `embed_curves`
+  appends the crossing pieces as Lin2 to Lin5 cells. A rod or cable can now be modeled without
+  matching the solid mesh.
+- `Curve` with Segment, Polyline (open and closed), Lagrange, piecewise cubic `BezierPoints` and
+  `BezierControl`, and generic parametric `Function` kinds, all split at their kinks before the
+  intersection, plus `IntersectCurveOptions` to control the boundary, bisection, and merge
+  tolerances, the step `epsilon`, the optional march `lambda`, and the bisection relaxation.
+- `GeoKind::boundary_function` and `GeoKind::is_multilinear`, the dimensionless signed distance of a
+  point to a reference cell, and `GridCells::boundary_value`, which locates a point in any continuum
+  cell, including higher-order cells with curved edges and faces through a halo.
+
+## [5.6.1] - 2026-12-04
+
+### Fixed
+
+- `intersect_curve` now looks cells up with `opts.tol_boundary`, through the new
+  `GridCells::search_excluding_with_tol`, instead of the grid's default 1e-10. A curve that starts
+  within `tol_boundary` of an element edge is no longer rejected when the caller passes an
+  unmodified `GridCells`.
+- The relaxed bisection clamps the trial parameter to the known-interior bracket. A curve that
+  starts on an outer boundary and crosses a cell thinner than `epsilon` no longer steps to `t < 0`
+  and loses the intersection.
+- `Curve::Polyline::validate` rejects coinciding consecutive points and a closed polyline that ends
+  at its first point, and `embed_curves` rejects a closed curve that fits in a single cell and a
+  segment whose end points merge. Neither can emit a degenerate line cell with two coinciding nodes
+  anymore.
+- `GeoKind::boundary_function` returns `NaN` for a non-finite reference coordinate, and `GridCells`
+  rejects a non-finite point coordinate before the bounding-box test. A `NaN` point is no longer
+  misreported as interior or binned as cell zero.
+- `embed_curves` builds its grid on the mesh it mutates instead of a full clone, and a homogeneous
+  mesh with `large_pct = 1.0` gets a valid container side length. The first removes an O(n) copy per
+  call; the second keeps every cell reachable in the grid.
+
 ## [5.5.1] - 2026-12-01
 
 ### Added
