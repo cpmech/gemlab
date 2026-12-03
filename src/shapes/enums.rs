@@ -1269,6 +1269,12 @@ impl GeoKind {
     ///
     /// * `ksi` -- reference coordinates with `len(ξ) ≥ geo_ndim`; extra entries are ignored
     ///
+    /// # Non-finite coordinates
+    ///
+    /// Returns `f64::NAN` if any coordinate in `ksi[..geo_ndim]` is not finite. This is
+    /// necessary because `f64::min(NaN, ξ)` returns `ξ`, which would wrongly report a
+    /// non-finite point as interior.
+    ///
     /// # Panics
     ///
     /// A panic will occur if `ksi.len() < geo_ndim`.
@@ -1298,6 +1304,12 @@ impl GeoKind {
     /// assert_eq!(GeoKind::Hex20.boundary_function(&[0.0, 0.0, 1.5]), -0.5);
     /// ```
     pub fn boundary_function(&self, ksi: &[f64]) -> f64 {
+        let geo_ndim = self.class().ndim();
+        for i in 0..geo_ndim {
+            if !ksi[i].is_finite() {
+                return f64::NAN;
+            }
+        }
         match self.class() {
             GeoClass::Lin => 1.0 - f64::abs(ksi[0]),
             GeoClass::Tri => f64::min(f64::min(ksi[0], ksi[1]), 1.0 - ksi[0] - ksi[1]),
@@ -2190,6 +2202,55 @@ mod tests {
         assert_eq!(GeoKind::Tet4.boundary_function(&[0.5, 0.5, 0.5]), -0.5);
         assert_eq!(GeoKind::Hex8.boundary_function(&[0.5, -0.9, 0.0]), 1.0 - 0.9);
         assert_eq!(GeoKind::Hex32.boundary_function(&[1.0, 1.0, 1.0]), 0.0);
+    }
+
+    #[test]
+    fn boundary_function_returns_nan_for_non_finite_coordinates() {
+        // one representative of each class, with the right number of coordinates
+        let cases: [(GeoKind, [f64; 3]); 5] = [
+            (GeoKind::Lin2, [0.0, 0.0, 0.0]),
+            (GeoKind::Tri3, [0.2, 0.2, 0.0]),
+            (GeoKind::Qua4, [0.2, 0.2, 0.0]),
+            (GeoKind::Tet4, [0.2, 0.2, 0.2]),
+            (GeoKind::Hex8, [0.2, 0.2, 0.2]),
+        ];
+        for (kind, ksi) in cases {
+            let ndim = kind.ndim();
+            // sanity check: the finite coordinates give a valid value
+            assert!(kind.boundary_function(&ksi[..ndim]).is_finite(), "{:?}", kind);
+            // NaN in one coordinate
+            for i in 0..ndim {
+                let mut bad = ksi;
+                bad[i] = f64::NAN;
+                let f = kind.boundary_function(&bad[..ndim]);
+                assert!(
+                    f.is_nan(),
+                    "{:?}: NaN at coordinate {} must return NaN (got {})",
+                    kind,
+                    i,
+                    f
+                );
+            }
+            // +infinity in one coordinate
+            for i in 0..ndim {
+                let mut bad = ksi;
+                bad[i] = f64::INFINITY;
+                let f = kind.boundary_function(&bad[..ndim]);
+                assert!(
+                    f.is_nan(),
+                    "{:?}: +infinity at coordinate {} must return NaN (got {})",
+                    kind,
+                    i,
+                    f
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn boundary_function_panics_with_short_ksi() {
+        GeoKind::Hex8.boundary_function(&[0.0, 0.0]);
     }
 
     #[test]

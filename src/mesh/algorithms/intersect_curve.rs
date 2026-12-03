@@ -112,7 +112,16 @@ impl Curve {
                 if *closed && points.len() < 3 {
                     return Err("the closed polyline must have at least 3 points");
                 }
-                check_points(points)
+                check_points(points)?;
+                for i in 0..points.len() - 1 {
+                    if squared_distance(&points[i], &points[i + 1]) <= 1e-30 {
+                        return Err("the polyline has coinciding consecutive points");
+                    }
+                }
+                if *closed && squared_distance(&points[points.len() - 1], &points[0]) <= 1e-30 {
+                    return Err("the closed polyline must not end at its first point");
+                }
+                Ok(())
             }
             Curve::Lagrange { points } => {
                 if points.len() < 2 {
@@ -306,6 +315,9 @@ impl IntersectCurveOptions {
                 return Err("lambda must be in (0.0, 1.0]");
             }
         }
+        // The geometric bisection only needs q = 0.5 + relax < 1. With the trial parameter clamped to the
+        // known-interior bracket, every relax in [0.0, 0.5) is safe; tightening the bound would be an
+        // unjustified restriction.
         if self.relax < 0.0 || self.relax >= 0.5 {
             return Err("relax must be in [0.0, 0.5)");
         }
@@ -456,7 +468,9 @@ fn intersect_piece(
         grid.boundary_value(ksi_or_zeta, &g(t), cell_id).unwrap_or(f64::NAN)
     };
     let find = |ksi_or_zeta: &mut [f64], t: f64, excluded: Option<CellId>| -> Option<CellId> {
-        grid.search_excluding(ksi_or_zeta, &g(t), excluded).unwrap_or(None)
+        // the grid's own tolerance may differ from the options, so the explicit tolerance is required
+        grid.search_excluding_with_tol(ksi_or_zeta, &g(t), excluded, tol_c)
+            .unwrap_or(None)
     };
 
     // find the first crossed cell
@@ -470,6 +484,9 @@ fn intersect_piece(
     let mut t_prev = 0.0; // the previous intersection
     let mut nseg = 0;
     loop {
+        // start of the known-interior bracket
+        let t_lo = t_prev;
+
         // default search interval
         let mut step = 0.5 * (1.0 - t);
 
@@ -515,6 +532,9 @@ fn intersect_piece(
             }
             if t > 1.0 {
                 t = 1.0;
+            }
+            if t < t_lo {
+                t = t_lo;
             }
             res.n_bisection += 1;
         }
@@ -623,8 +643,7 @@ pub fn embed_curves(
 
     // compute all intersections with the original mesh
     let intersections = {
-        let host = mesh.clone();
-        let mut grid = GridCells::new(&host, None, None, None, None)?;
+        let mut grid = GridCells::new(mesh, None, None, None, None)?;
         grid.set_boundary_tol(opts.tol_boundary)?;
         let mut intersections = Vec::with_capacity(curves.len());
         for curve in curves {
@@ -640,8 +659,16 @@ pub fn embed_curves(
     let mut results = Vec::new();
     for (c, (curve, intersection)) in curves.iter().zip(intersections.iter()).enumerate() {
         let npiece = curve.npiece();
-        let closed = matches!(curve, Curve::Polyline { closed: true, .. });
+        let closed = match curve {
+            Curve::Polyline { closed, .. } => *closed,
+            Curve::Segment { .. } => false,
+            _ => squared_distance(&curve.eval(0.0), &curve.eval(1.0)) <= opts.tol_merge * opts.tol_merge,
+        };
         let nseg = intersection.segments.len();
+        if closed && nseg < 2 {
+            return Err("a closed curve inside a single cell requires at least two segments \
+                        (refine the mesh or split the curve)");
+        }
         let mut first_point: Option<PointId> = None;
         let mut prev_point: Option<PointId> = None;
         for (k, seg) in intersection.segments.iter().enumerate() {
@@ -666,6 +693,9 @@ pub fn embed_curves(
             } else {
                 add_point(mesh, curve.eval_piece(seg.piece, seg.t_end), 0)
             };
+            if p0 == p1 && !(last && closed) {
+                return Err("the curve segment has coinciding end points (check tol_merge)");
+            }
 
             // interior nodes
             let mut points = vec![p0, p1];
@@ -737,6 +767,11 @@ fn linear(a: &[f64], b: &[f64], t: f64) -> Vec<f64> {
     a.iter().zip(b.iter()).map(|(xa, xb)| (1.0 - t) * xa + t * xb).collect()
 }
 
+/// Computes the squared distance between two points
+fn squared_distance(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b.iter()).map(|(xa, xb)| (xa - xb) * (xa - xb)).sum()
+}
+
 /// Computes a point on a piecewise cubic Bézier path
 ///
 /// If `control`, the points are the control points; otherwise, the points are on the curve.
@@ -771,7 +806,7 @@ fn bezier_path(points: &[Vec<f64>], s: f64, control: bool) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::{embed_curves, intersect_curve, Curve, IntersectCurveOptions};
-    use crate::mesh::{Cell, GridCells, Mesh, Point, Samples, Structured, Unstructured};
+    use crate::mesh::{Cell, GridCells, Mesh, Point, Samples, Structured, Unstructured, GRID_CELLS_BOUNDARY_TOL};
     use crate::shapes::GeoKind;
     use russell_lab::math::PI;
     use russell_lab::{approx_eq, array_approx_eq};
@@ -1514,6 +1549,149 @@ mod tests {
         assert_eq!(
             embed_curves(&mut mesh, &[wrong], &opts).err(),
             Some("all points of the curve must have ndim coordinates")
+        );
+    }
+
+    #[test]
+    fn intersect_curve_honors_tol_boundary_on_a_new_grid() {
+        // Cell 0 of this mesh is the unit right triangle (0,0), (1,0), (0,1); its boundary
+        // function on the left edge x = 0 is exactly x. The curve runs parallel to this edge,
+        // 5e-8 outside it, which is inside the default tol_boundary = 1e-7 but outside the
+        // grid's default boundary tolerance of 1e-10.
+        let mesh = Samples::two_tri3();
+        let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        assert_eq!(grid.boundary_tol(), GRID_CELLS_BOUNDARY_TOL);
+        let curve = Curve::Segment {
+            a: vec![-5e-8, 0.25],
+            b: vec![-5e-8, 0.75],
+        };
+        let res = intersect_curve(&grid, &curve, &IntersectCurveOptions::new()).unwrap();
+        assert_eq!(res.segments.len(), 1);
+        assert_eq!(res.segments[0].solid_cell_id, 0);
+        assert_eq!(res.segments[0].t_start, 0.0);
+        assert_eq!(res.segments[0].t_end, 1.0);
+    }
+
+    #[test]
+    fn intersect_curve_clamps_the_bisection_to_the_interior_bracket() {
+        // Two Qua4 cells with a very thin cell 0: its exit parameter lies inside
+        // (epsilon, 2 epsilon), so the relaxed bisection tends to step backward past t = 0.
+        #[rustfmt::skip]
+        let mesh = Mesh {
+            ndim: 2,
+            points: vec![
+                Point { id: 0, marker: 0, coords: vec![0.0, 0.0] },
+                Point { id: 1, marker: 0, coords: vec![1.5e-4, 0.0] },
+                Point { id: 2, marker: 0, coords: vec![1.0, 0.0] },
+                Point { id: 3, marker: 0, coords: vec![0.0, 1.0] },
+                Point { id: 4, marker: 0, coords: vec![1.5e-4, 1.0] },
+                Point { id: 5, marker: 0, coords: vec![1.0, 1.0] },
+            ],
+            cells: vec![
+                Cell { id: 0, marker: 1, kind: GeoKind::Qua4, points: vec![0, 1, 4, 3] },
+                Cell { id: 1, marker: 1, kind: GeoKind::Qua4, points: vec![1, 2, 5, 4] },
+            ],
+            marked_edges: Vec::new(),
+            marked_faces: Vec::new(),
+        };
+        let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        let curve = Curve::Segment {
+            a: vec![0.0, 0.5],
+            b: vec![1.0, 0.5],
+        };
+        let mut opts = IntersectCurveOptions::new();
+        opts.relax = 0.05;
+        let res = intersect_curve(&grid, &curve, &opts).unwrap();
+        assert!(res.segments.len() >= 2);
+        for seg in &res.segments {
+            assert!(0.0 <= seg.t_start && seg.t_start <= 1.0);
+            assert!(0.0 <= seg.t_end && seg.t_end <= 1.0);
+            assert!(seg.t_end >= seg.t_start);
+        }
+        for k in 1..res.segments.len() {
+            assert!(res.segments[k].t_start >= res.segments[k - 1].t_end);
+        }
+        assert_eq!(res.segments.last().unwrap().t_end, 1.0);
+    }
+
+    #[test]
+    fn polyline_validate_rejects_coinciding_points() {
+        let p0 = vec![0.0, 0.0];
+        let p1 = vec![1.0, 0.0];
+        let p2 = vec![1.0, 1.0];
+
+        // an open polyline with coinciding consecutive points
+        let open = Curve::Polyline {
+            points: vec![p0.clone(), p1.clone(), p1.clone()],
+            closed: false,
+        };
+        assert_eq!(
+            open.validate(2).err(),
+            Some("the polyline has coinciding consecutive points")
+        );
+
+        // a closed polyline with coinciding consecutive points
+        let closed_coinciding = Curve::Polyline {
+            points: vec![p0.clone(), p1.clone(), p1.clone(), p2.clone()],
+            closed: true,
+        };
+        assert_eq!(
+            closed_coinciding.validate(2).err(),
+            Some("the polyline has coinciding consecutive points")
+        );
+
+        // a closed polyline whose last point repeats the first one
+        let closed_repeated = Curve::Polyline {
+            points: vec![p0.clone(), p1.clone(), p2.clone(), p0.clone()],
+            closed: true,
+        };
+        assert_eq!(
+            closed_repeated.validate(2).err(),
+            Some("the closed polyline must not end at its first point")
+        );
+
+        // valid polylines
+        let valid_open = Curve::Polyline {
+            points: vec![p0.clone(), p1.clone(), p2.clone()],
+            closed: false,
+        };
+        assert_eq!(valid_open.validate(2), Ok(()));
+        let valid_closed = Curve::Polyline {
+            points: vec![p0, p1, p2],
+            closed: true,
+        };
+        assert_eq!(valid_closed.validate(2), Ok(()));
+    }
+
+    #[test]
+    fn embed_curves_rejects_a_closed_curve_inside_one_cell() {
+        let mut mesh = Samples::one_qua4();
+        let curve = Curve::Function(Box::new(|s| {
+            vec![0.5 + 1e-3 * (2.0 * PI * s).cos(), 0.5 + 1e-3 * (2.0 * PI * s).sin()]
+        }));
+        let npoint = mesh.points.len();
+        let ncell = mesh.cells.len();
+        assert_eq!(
+            embed_curves(&mut mesh, &[curve], &IntersectCurveOptions::new()).err(),
+            Some(
+                "a closed curve inside a single cell requires at least two segments \
+                 (refine the mesh or split the curve)"
+            )
+        );
+        assert_eq!(mesh.points.len(), npoint);
+        assert_eq!(mesh.cells.len(), ncell);
+    }
+
+    #[test]
+    fn embed_curves_rejects_coinciding_end_points() {
+        let mut mesh = Samples::two_qua4();
+        let curve = Curve::Segment {
+            a: vec![0.25, 0.5],
+            b: vec![0.25 + 1e-9, 0.5],
+        };
+        assert_eq!(
+            embed_curves(&mut mesh, &[curve], &IntersectCurveOptions::new()).err(),
+            Some("the curve segment has coinciding end points (check tol_merge)")
         );
     }
 }

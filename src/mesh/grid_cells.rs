@@ -260,6 +260,11 @@ impl<'a> GridCells<'a> {
             }
         }
 
+        // the large-cells strategy degenerates when every cell is large
+        if bbox_large_length == f64::MIN {
+            bbox_large_length = bbox_largest_length; // no cell was classified small
+        }
+
         // make the side_length equal to the largest bounding box dimension
         let pct = (large_cells.len() as f64) / (nactive as f64);
         let mut side_length = if pct <= large_cells_pct {
@@ -370,9 +375,10 @@ impl<'a> GridCells<'a> {
     ///
     /// * `ksi_or_zeta` -- (len ≥ ndim + 1) If Tri3 or Tet4, returns zeta (ndim + 1); Otherwise returns ksi (ndim).
     ///   `ksi` are the natural coordinates and `zeta` are the triangle/tetrahedron coordinates
-    /// * Returns `None` if the cell is not a continuum cell (`geo_ndim ≠ space_ndim`), the point
-    ///   is outside the bounding box (expanded by the halo and tolerances) of the cell, or the
-    ///   inverse mapping fails to converge (a point far outside a distorted cell)
+    /// * Returns `None` if the cell is not a continuum cell (`geo_ndim ≠ space_ndim`), a coordinate
+    ///   of `x` is non-finite, the point is outside the bounding box (expanded by the halo and
+    ///   tolerances) of the cell, or the inverse mapping fails to converge (a point far outside a
+    ///   distorted cell)
     ///
     /// # Panics
     ///
@@ -382,6 +388,11 @@ impl<'a> GridCells<'a> {
             return None;
         }
         let ndim = self.mesh.ndim;
+        for i in 0..ndim {
+            if !x[i].is_finite() {
+                return None; // a non-finite point cannot be located
+            }
+        }
         let x_min_max = &self.bounding_boxes[cell_id];
         let mut largest_length = 0.0;
         for i in 0..ndim {
@@ -469,6 +480,10 @@ impl<'a> GridCells<'a> {
     /// * `ksi_or_zeta` -- (len = 4) If Tri3 or Tet4, returns zeta; Otherwise returns ksi.
     ///   `ksi` are the natural coordinates (ndim) and `zeta` are the triangle/tetrahedron coordinates (ndim+1)
     /// * returns the index of the cell or None if no cell contains the point
+    ///
+    /// # Errors
+    ///
+    /// A non-finite coordinate of `x` is an error.
     pub fn search(&self, ksi_or_zeta: &mut [f64], x: &[f64]) -> Result<Option<CellId>, StrError> {
         // check
         if ksi_or_zeta.len() != 4 {
@@ -477,9 +492,14 @@ impl<'a> GridCells<'a> {
         if x.len() != self.mesh.ndim {
             return Err("length of x must be equal to ndim");
         }
+        let ndim = self.mesh.ndim;
+        for i in 0..ndim {
+            if !x[i].is_finite() {
+                return Err("point coordinates must be finite");
+            }
+        }
 
         // check if the point is out-of-bounds
-        let ndim = self.mesh.ndim;
         for i in 0..ndim {
             if x[i] < self.xmin[i] || x[i] > self.xmax[i] {
                 return Err("given point coordinates are outside the grid");
@@ -511,7 +531,12 @@ impl<'a> GridCells<'a> {
         Ok(None)
     }
 
-    /// Searches the cell where the given point falls in, optionally excluding a cell
+    /// Searches the cell where the given point falls in, optionally excluding a cell, using a given tolerance
+    ///
+    /// This function does exactly what [GridCells::search_excluding] does, except that a point is
+    /// accepted in a cell when `f(ξ(x)) ≥ -boundary_tol`, where `f` is the boundary function
+    /// (see [GeoKind::boundary_function]) and `ξ(x)` are the reference coordinates of `x`. Thus, the
+    /// caller may use a tolerance other than the one set with [GridCells::set_boundary_tol].
     ///
     /// Unlike [GridCells::search], this function:
     ///
@@ -526,28 +551,42 @@ impl<'a> GridCells<'a> {
     ///
     /// * `x` -- (ndim) the point coordinates
     /// * `excluded` -- a cell to be excluded from the search
+    /// * `boundary_tol` -- tolerance on the boundary function; must be finite and ≥ 0.0
     ///
     /// # Output
     ///
     /// * `ksi_or_zeta` -- (len = 4) If Tri3 or Tet4, returns zeta; Otherwise returns ksi.
     ///   `ksi` are the natural coordinates (ndim) and `zeta` are the triangle/tetrahedron coordinates (ndim+1)
     /// * returns the index of the cell or None if no cell contains the point
-    pub fn search_excluding(
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `boundary_tol` is not finite or negative, or if `x` has a non-finite coordinate.
+    pub fn search_excluding_with_tol(
         &self,
         ksi_or_zeta: &mut [f64],
         x: &[f64],
         excluded: Option<CellId>,
+        boundary_tol: f64,
     ) -> Result<Option<CellId>, StrError> {
         // check
+        if !boundary_tol.is_finite() || boundary_tol < 0.0 {
+            return Err("boundary_tol must be finite and ≥ 0.0");
+        }
         if ksi_or_zeta.len() != 4 {
             return Err("length of ksi_or_zeta must be equal to 4");
         }
         if x.len() != self.mesh.ndim {
             return Err("length of x must be equal to ndim");
         }
+        let ndim = self.mesh.ndim;
+        for i in 0..ndim {
+            if !x[i].is_finite() {
+                return Err("point coordinates must be finite");
+            }
+        }
 
         // check if the point is out-of-bounds
-        let ndim = self.mesh.ndim;
         for i in 0..ndim {
             if x[i] < self.xmin[i] || x[i] > self.xmax[i] {
                 return Err("given point coordinates are outside the grid");
@@ -563,13 +602,50 @@ impl<'a> GridCells<'a> {
         candidates.sort();
 
         // find the best cell among the candidates
-        let mut best = self.find_best(ksi_or_zeta, x, excluded, candidates.into_iter());
+        let mut best = self.find_best(ksi_or_zeta, x, excluded, candidates.into_iter(), boundary_tol);
 
         // fall back to all cells
         if best.is_none() {
-            best = self.find_best(ksi_or_zeta, x, excluded, 0..self.mesh.cells.len());
+            best = self.find_best(ksi_or_zeta, x, excluded, 0..self.mesh.cells.len(), boundary_tol);
         }
         Ok(best)
+    }
+
+    /// Searches the cell where the given point falls in, optionally excluding a cell
+    ///
+    /// Unlike [GridCells::search], this function:
+    ///
+    /// 1. Evaluates all candidate cells and returns the one in which the point is the most interior
+    ///    (the largest boundary function value); ties are broken by the smallest cell id. Thus, the
+    ///    result is deterministic when the point lies on the boundary shared by several cells.
+    /// 2. Skips the `excluded` cell (e.g., the cell that a curve has just left).
+    /// 3. Falls back to a search over all continuum cells if no cell is found in the container
+    ///    (e.g., when a point grazes the edge of a container).
+    ///
+    /// The tolerance is given by [GridCells::set_boundary_tol]; see
+    /// [GridCells::search_excluding_with_tol] for an explicit tolerance.
+    ///
+    /// # Input
+    ///
+    /// * `x` -- (ndim) the point coordinates
+    /// * `excluded` -- a cell to be excluded from the search
+    ///
+    /// # Output
+    ///
+    /// * `ksi_or_zeta` -- (len = 4) If Tri3 or Tet4, returns zeta; Otherwise returns ksi.
+    ///   `ksi` are the natural coordinates (ndim) and `zeta` are the triangle/tetrahedron coordinates (ndim+1)
+    /// * returns the index of the cell or None if no cell contains the point
+    ///
+    /// # Errors
+    ///
+    /// A non-finite coordinate of `x` is an error.
+    pub fn search_excluding(
+        &self,
+        ksi_or_zeta: &mut [f64],
+        x: &[f64],
+        excluded: Option<CellId>,
+    ) -> Result<Option<CellId>, StrError> {
+        self.search_excluding_with_tol(ksi_or_zeta, x, excluded, self.boundary_tol)
     }
 
     /// Finds the cell with the largest boundary function value (deterministic)
@@ -579,6 +655,7 @@ impl<'a> GridCells<'a> {
         x: &[f64],
         excluded: Option<CellId>,
         candidates: I,
+        boundary_tol: f64,
     ) -> Option<CellId>
     where
         I: Iterator<Item = CellId>,
@@ -590,7 +667,7 @@ impl<'a> GridCells<'a> {
                 continue;
             }
             if let Some(f) = self.boundary_value(ksi_or_zeta, x, cell_id) {
-                if f >= -self.boundary_tol {
+                if f >= -boundary_tol {
                     let better = match best {
                         Some((_, f_best)) => f > f_best,
                         None => true,
@@ -1149,6 +1226,105 @@ mod tests {
         );
     }
 
+    #[test]
+    fn search_rejects_non_finite_coordinates() {
+        let mesh = Samples::one_qua4();
+        let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        let mut ksi = vec![0.0; 4];
+        let x_center = &[0.5, 0.5];
+
+        // sanity check: a finite point is found
+        assert_eq!(grid.search(&mut ksi, x_center).unwrap(), Some(0));
+
+        // boundary_value returns None for NaN and for infinity
+        assert_eq!(grid.boundary_value(&mut ksi, &[f64::NAN, 0.5], 0), None);
+        assert_eq!(grid.boundary_value(&mut ksi, &[0.5, f64::NAN], 0), None);
+        assert_eq!(grid.boundary_value(&mut ksi, &[f64::INFINITY, 0.5], 0), None);
+        assert_eq!(grid.boundary_value(&mut ksi, &[0.5, f64::INFINITY], 0), None);
+
+        // a Tri3 cell: without the finite check the barycentric path would return Some(NaN)
+        let tri_mesh = Samples::two_tri3();
+        let tri_grid = GridCells::new(&tri_mesh, None, None, None, None).unwrap();
+        assert_eq!(tri_grid.boundary_value(&mut ksi, &[f64::NAN, 0.5], 0), None);
+        assert_eq!(tri_grid.boundary_value(&mut ksi, &[0.5, f64::NAN], 0), None);
+
+        // search and search_excluding return an error
+        for x in [
+            [f64::NAN, 0.5],
+            [0.5, f64::NAN],
+            [f64::INFINITY, 0.5],
+            [0.5, f64::INFINITY],
+        ] {
+            assert_eq!(
+                grid.search(&mut ksi, &x).err(),
+                Some("point coordinates must be finite")
+            );
+            assert_eq!(
+                grid.search_excluding(&mut ksi, &x, None).err(),
+                Some("point coordinates must be finite")
+            );
+            assert_eq!(
+                grid.search_excluding_with_tol(&mut ksi, &x, None, 1e-10).err(),
+                Some("point coordinates must be finite")
+            );
+        }
+    }
+
+    #[test]
+    fn search_excluding_with_tol_works() {
+        // Cell 0 of this mesh is the unit right triangle (0,0), (1,0), (0,1); it has a
+        // straight edge at x = x_edge (0.0). Its barycentric coordinate for node (1,0)
+        // equals x; thus, a point at x = x_edge - 5e-8 has f = -5e-8 (dimensionless),
+        // which lies between the tight and the loose tolerances below.
+        let mesh = Samples::two_tri3();
+        let cell = &mesh.cells[0];
+        let x_edge = cell
+            .points
+            .iter()
+            .map(|&point_id| mesh.points[point_id].coords[0])
+            .fold(f64::INFINITY, f64::min);
+        let y_min = cell
+            .points
+            .iter()
+            .map(|&point_id| mesh.points[point_id].coords[1])
+            .fold(f64::INFINITY, f64::min);
+        let y_max = cell
+            .points
+            .iter()
+            .map(|&point_id| mesh.points[point_id].coords[1])
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert_eq!(x_edge, 0.0);
+        assert_eq!(y_min, 0.0);
+        assert_eq!(y_max, 1.0);
+        let y_mid = 0.5 * (y_min + y_max);
+
+        let grid = GridCells::new(&mesh, None, None, None, None).unwrap();
+        let mut ksi = vec![0.0; 4];
+
+        // the point is just outside the left edge
+        let x = &[x_edge - 5e-8, y_mid];
+
+        // a tight tolerance rejects the point
+        assert_eq!(grid.search_excluding_with_tol(&mut ksi, x, None, 1e-10).unwrap(), None);
+
+        // a loose tolerance accepts the point in cell 0
+        assert_eq!(
+            grid.search_excluding_with_tol(&mut ksi, x, None, 1e-7).unwrap(),
+            Some(0)
+        );
+
+        // the explicit tolerance does not change the grid's tolerance
+        assert_eq!(grid.boundary_tol(), super::GRID_CELLS_BOUNDARY_TOL);
+
+        // invalid tolerances
+        for boundary_tol in [-1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                grid.search_excluding_with_tol(&mut ksi, x, None, boundary_tol).err(),
+                Some("boundary_tol must be finite and ≥ 0.0")
+            );
+        }
+    }
+
     const SAVE_FIGURE: bool = false;
 
     #[test]
@@ -1178,6 +1354,39 @@ mod tests {
             GridCells::new(&mesh, None, None, None, Some(2.0)).err(),
             Some("large_pct must be in [0.0, 1.0]")
         );
+    }
+
+    #[test]
+    fn new_works_with_large_pct_one() {
+        // homogeneous mesh: all active cells are classified as large
+        let mesh = Samples::two_qua4();
+        let grid = GridCells::new(&mesh, None, None, None, Some(1.0)).unwrap();
+
+        // the side length must not be left as f64::MIN (the bad signature)
+        assert!(grid.side_length.is_finite());
+        assert!(grid.side_length > 0.0);
+        let (xmin, xmax) = grid.limits();
+        assert_eq!(xmin.len(), mesh.ndim);
+        assert_eq!(xmax.len(), mesh.ndim);
+        for i in 0..mesh.ndim {
+            assert!(xmin[i].is_finite() && xmax[i].is_finite());
+            assert!(xmax[i] > xmin[i]);
+        }
+
+        // the centroid of the first and of the last cell are found
+        let mut ksi = vec![0.0; 4];
+        let ndim = mesh.ndim;
+        for cell_id in [0, mesh.cells.len() - 1] {
+            let cell = &mesh.cells[cell_id];
+            let mut center = vec![0.0; ndim];
+            for &point_id in &cell.points {
+                for i in 0..ndim {
+                    center[i] += mesh.points[point_id].coords[i] / (cell.points.len() as f64);
+                }
+            }
+            assert_eq!(grid.search(&mut ksi, &center).unwrap(), Some(cell_id));
+            assert_eq!(grid.search_excluding(&mut ksi, &center, None).unwrap(), Some(cell_id));
+        }
     }
 
     #[test]
