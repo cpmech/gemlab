@@ -1029,7 +1029,7 @@ mod tests {
         draw.all(&mesh, &path).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);
-        format!("{:x}", Md5::digest(&bytes))
+        Md5::digest(&bytes).iter().map(|b| format!("{:02x}", b)).collect()
     }
 
     /// Renders a 2D mesh into a uniquely named file in the temporary directory and
