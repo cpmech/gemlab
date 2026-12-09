@@ -36,17 +36,22 @@ impl Layout {
     /// `false`, both axes use the same scale and the drawing is centered; when
     /// it is `true`, each axis fills the available margin box independently.
     pub fn new(canvas_size: (f64, f64), bounds: (f64, f64, f64, f64), unequal_exes: bool) -> Self {
+        Self::with_margin(canvas_size, bounds, unequal_exes, LAYOUT_MARGIN_PX)
+    }
+
+    /// Creates a layout for the given canvas size, model window, and inner margin.
+    fn with_margin(canvas_size: (f64, f64), bounds: (f64, f64, f64, f64), unequal_exes: bool, margin: f64) -> Self {
         let (canvas_w, canvas_h) = canvas_size;
         let (xmin, xmax, ymin, ymax) = bounds;
-        let avail_w = (canvas_w - 2.0 * LAYOUT_MARGIN_PX).max(0.0);
-        let avail_h = (canvas_h - 2.0 * LAYOUT_MARGIN_PX).max(0.0);
+        let avail_w = (canvas_w - 2.0 * margin).max(0.0);
+        let avail_h = (canvas_h - 2.0 * margin).max(0.0);
         let dx = xmax - xmin;
         let dy = ymax - ymin;
 
         let (sx, sy, ox, oy) = if unequal_exes {
             let sx = if dx > 0.0 { avail_w / dx } else { 1.0 };
             let sy = if dy > 0.0 { avail_h / dy } else { 1.0 };
-            (sx, sy, LAYOUT_MARGIN_PX, LAYOUT_MARGIN_PX)
+            (sx, sy, margin, margin)
         } else {
             let fit_w = if dx > 0.0 { avail_w / dx } else { f64::INFINITY };
             let fit_h = if dy > 0.0 { avail_h / dy } else { f64::INFINITY };
@@ -59,8 +64,8 @@ impl Layout {
             } else {
                 1.0
             };
-            let ox = LAYOUT_MARGIN_PX + (avail_w - dx * scale) * 0.5;
-            let oy = LAYOUT_MARGIN_PX + (avail_h - dy * scale) * 0.5;
+            let ox = margin + (avail_w - dx * scale) * 0.5;
+            let oy = margin + (avail_h - dy * scale) * 0.5;
             (scale, scale, ox, oy)
         };
 
@@ -109,6 +114,20 @@ impl Layout {
     pub fn in_rect(rect: (f64, f64, f64, f64), bounds: (f64, f64, f64, f64), unequal_exes: bool) -> Self {
         let (x0, y0, width, height) = rect;
         let mut layout = Self::new((width, height), bounds, unequal_exes);
+        layout.ox += x0;
+        layout.oy += y0;
+        layout
+    }
+
+    /// Creates a layout that fits a model window into a page rectangle with zero inner margin.
+    ///
+    /// `rect` is `(x0, y0, width, height)` in page pixels, with `(x0, y0)` the
+    /// top-left corner. Unlike [`Layout::in_rect`], no [`LAYOUT_MARGIN_PX`] padding
+    /// is subtracted, so a square window `[xc - r, xc + r] x [yc - r, yc + r]` maps
+    /// 1-to-1 onto the inscribed circle of a square inset.
+    pub fn in_rect_exact(rect: (f64, f64, f64, f64), bounds: (f64, f64, f64, f64), unequal_exes: bool) -> Self {
+        let (x0, y0, width, height) = rect;
+        let mut layout = Self::with_margin((width, height), bounds, unequal_exes, 0.0);
         layout.ox += x0;
         layout.oy += y0;
         layout
@@ -331,6 +350,22 @@ mod tests {
         close(top_right[1], 60.0 + 8.0);
         assert!(bottom_left[0] >= 480.0 && top_right[0] <= 720.0);
         assert!(top_right[1] >= 60.0 && bottom_left[1] <= 240.0);
+    }
+
+    #[test]
+    fn exact_inset_layout_maps_square_window_rim_to_rim() {
+        let layout = Layout::in_rect_exact((480.0, 0.0, 240.0, 240.0), (0.1, 0.9, 0.1, 0.9), false);
+        assert_eq!(layout.canvas_size(), (240.0, 240.0));
+        close(layout.scale(), 240.0 / 0.8);
+        let center = layout.map([0.5, 0.5]);
+        close(center[0], 600.0);
+        close(center[1], 120.0);
+        let right_rim = layout.map([0.9, 0.5]);
+        close(right_rim[0], 720.0);
+        close(right_rim[1], 120.0);
+        let top_rim = layout.map([0.5, 0.9]);
+        close(top_rim[0], 600.0);
+        close(top_rim[1], 0.0);
     }
 
     #[test]
