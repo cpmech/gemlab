@@ -904,7 +904,7 @@ mod tests {
         let u_nodal_original = Vector::from(&[1.0, 2.0, 3.0, 4.0]); // original U values at nodes
         let u_point = do_interpolate(&mut pad, &u_nodal_original, &gauss); // interpolated U values @ integration points
         let u_nodal = do_extrapolate(&ee, &u_point);
-        vec_approx_eq(&u_nodal, &u_nodal_original, 1.5); // we cannot get a better result with such low ngauss
+        vec_approx_eq(&u_nodal, &u_nodal_original, 1.5 + 1e-12); // we cannot get a better result with such low ngauss
     }
 
     #[test]

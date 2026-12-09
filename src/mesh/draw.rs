@@ -536,9 +536,12 @@ impl<'a> Draw<'a> {
     ///
     /// The 2D renderer draws the zoom window as a colored indicator circle on the main
     /// drawing and the same layers (cells, cell ids, point dots, point ids) in a circular
-    /// inset. The inset is clipped at the circle inscribed in its square and framed by a
-    /// hairline circle. The frame, the edge markers, and the normal vectors are not
-    /// repeated in the inset.
+    /// inset. The inset paints an opaque white background disc, maps the model square
+    /// `[xc - radius, xc + radius] x [yc - radius, yc + radius]` with zero inner margin so
+    /// the indicator rim matches the inset rim 1-to-1, clips at the circle inscribed in its
+    /// square, and strokes the inset border with the same color and linewidth as
+    /// [zoom_indicator](Self::zoom_indicator). The frame, the edge markers, and the normal
+    /// vectors are not repeated in the inset.
     ///
     /// `zoom_circle_2d` and [zoom_2d](Self::zoom_2d) are alternatives: setting one clears
     /// the other, and [disable_zoom_2d](Self::disable_zoom_2d) clears both.
@@ -763,9 +766,17 @@ impl<'a> Draw<'a> {
         let y0 = page_h * (1.0 - v0) - side;
         let center = [x0 + side * 0.5, y0 + side * 0.5];
 
-        // inset content, clipped exactly at the inscribed circle
+        // opaque white background disc inside the inset circle
+        let bg_stroke = FigStroke {
+            width: 0.0,
+            color: FigColor::WHITE,
+            dash: None,
+        };
+        canvas.circle(center, side * 0.5, &bg_stroke, Some(FigColor::WHITE));
+
+        // inset content, framed rim-to-rim with zero inner margin and clipped at the inscribed circle
         let clip = canvas.clip_circle(center, side * 0.5);
-        let inset = Layout::in_rect(
+        let inset = Layout::in_rect_exact(
             (x0, y0, side, side),
             (xc - radius, xc + radius, yc - radius, yc + radius),
             false,
@@ -773,8 +784,8 @@ impl<'a> Draw<'a> {
         let layers = self.layers_2d();
         canvas.group(None, Some(clip), |c| draw_layers_2d(c, &inset, mesh, layers));
 
-        // hairline border, drawn over the clipped content
-        canvas.circle(center, side * 0.5, &FigStroke::hairline(), None);
+        // border drawn over the clipped content using the zoom indicator's color and linewidth
+        canvas.circle(center, side * 0.5, &stroke, None);
     }
 
     /// Draws the mesh
@@ -1323,18 +1334,39 @@ mod tests {
         );
 
         // inset square: x0 = 0.6 * 800 = 480, side = 0.3 * 800 = 240,
-        // y0 = 600 * (1 - 0.6) - 240 = 0, so the circle is centerd at (600, 120) with r = 120
+        // y0 = 600 * (1 - 0.6) - 240 = 0, so the circle is centered at (600, 120) with r = 120
         let definition = "<clipPath id=\"clip0\"><circle cx=\"600\" cy=\"120\" r=\"120\" /></clipPath>";
         assert!(svg.contains(definition), "the inset clip circle is missing");
-        let border = "<circle cx=\"600\" cy=\"120\" r=\"120\" \
-                      stroke=\"#000000\" stroke-width=\"0.53\"";
-        assert!(svg.contains(border), "the inset border circle is missing");
 
-        // the clipped inset holds the window's cells and dots; the inset layout is
-        // isotropic with scale 280, so model (0, 0) and (1, 0) map to (460, 260) and (740, 260)
+        // opaque white background disc painted before the clipped inset group
+        let background = "<circle cx=\"600\" cy=\"120\" r=\"120\" \
+                          stroke=\"#ffffff\" stroke-width=\"0\" \
+                          stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"#ffffff\" />";
+        let bg_pos = svg
+            .find(background)
+            .expect("the opaque white inset background disc is missing");
+
+        // border circle stroked over the clipped inset using zoom_indicator's color and linewidth
+        let border = "<circle cx=\"600\" cy=\"120\" r=\"120\" \
+                      stroke=\"#123456\" stroke-width=\"2\"";
+        let border_pos = svg
+            .find(border)
+            .expect("the indicator-matched inset border circle is missing");
+
+        // the clipped inset holds the window's cells and dots; with zero inner margin, the
+        // inset scale is side / (2 * radius) = 240 / 0.8 = 300, so model (0, 0) and (1, 0)
+        // map to (450, 270) and (750, 270) and the window center (0.5, 0.5) maps to (600, 120)
         let start = svg
             .find("<g clip-path=\"url(#clip")
             .expect("the inset clip group is missing");
+        assert!(
+            bg_pos < start,
+            "the white background disc must precede the clipped mesh"
+        );
+        assert!(
+            border_pos > start,
+            "the border circle must be drawn over the clipped mesh"
+        );
         let body = &svg[start..];
         let end = body.find("</g>").expect("the inset clip group is not closed");
         let inset = &body[..end];
@@ -1345,8 +1377,8 @@ mod tests {
         );
         assert_eq!(inset.matches("<circle ").count(), 6, "the inset point dots are missing");
         assert!(
-            inset.contains("M 460 260 L 740 260"),
-            "the inset does not map the zoom window"
+            inset.contains("M 450 270 L 750 270"),
+            "the inset does not map the zoom window rim-to-rim"
         );
     }
 
@@ -1360,7 +1392,7 @@ mod tests {
             .zoom_circle_2d(0.5, 0.5, 0.4, 0.6, 0.6, 0.3);
         let svg = render_2d_text(&mut draw, &mesh, "zoom_circle_unequal");
 
-        // the indicator is centerd at (260, 300) and uses the horizontal scale: r = 112
+        // the indicator is centered at (260, 300) and uses the horizontal scale: r = 112
         let indicator = "<circle cx=\"260\" cy=\"300\" r=\"112\" stroke=\"#123456\"";
         assert!(
             svg.contains(indicator),
@@ -1369,7 +1401,8 @@ mod tests {
         );
         assert!(!svg.contains("r=\"166.857\""), "the indicator uses the vertical scale");
 
-        // the inset is isotropic: model (0, 0) and (1, 0) map to (460, 260) and (740, 260)
+        // the inset is isotropic with exact rim-to-rim scale 300:
+        // model (0, 0) and (1, 0) map to (450, 270) and (750, 270)
         let start = svg
             .find("<g clip-path=\"url(#clip")
             .expect("the inset clip group is missing");
@@ -1377,7 +1410,7 @@ mod tests {
         let end = body.find("</g>").expect("the inset clip group is not closed");
         let inset = &body[..end];
         assert!(
-            inset.contains("M 460 260 L 740 260"),
+            inset.contains("M 450 270 L 750 270"),
             "the inset content is not isotropic"
         );
     }
