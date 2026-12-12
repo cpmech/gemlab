@@ -1,11 +1,9 @@
 use gemlab::mesh::{
-    embed_curves, intersect_curve, Block, Curve, GridCells, IntersectCurveOptions, Mesh, Samples, Structured,
-    Unstructured,
+    Block, Curve, GridCells, IntersectCurveOptions, Mesh, Mesher, Samples, Structured, embed_curves, intersect_curve,
 };
 use gemlab::prelude::*;
 use russell_lab::array_approx_eq;
 use russell_lab::math::PI;
-use serial_test::serial;
 
 /// Verifies contiguity, interior containment, and boundary accuracy of all segments of a curve
 fn verify_curve_segments(mesh: &Mesh, curve: &Curve, opts: &IntersectCurveOptions) -> usize {
@@ -83,10 +81,11 @@ fn cuboid_mesh(lx: f64, ly: f64, lz: f64, nx: usize, ny: usize, nz: usize, kind:
 
 /// CM 2015 Benchmark 2: straight lines crossing a 2D unstructured Tri3 mesh on [0, 1] x [0, 1]
 #[test]
-#[serial]
 fn cm2015_ex2_tri3_straight_lines() {
     let pslg = Samples::one_qua4();
-    let mut mesh = Unstructured::call_trigen(&pslg, &[], false, None, Some(0.015), None, false).unwrap();
+    let mut mesher = Mesher::from_pslg(&pslg).unwrap();
+    mesher.set_max_area(0.015);
+    let mut mesh = mesher.generate(GeoKind::Tri3).unwrap();
     let curves = vec![
         Curve::Segment {
             a: vec![0.05, 0.15],
@@ -224,9 +223,8 @@ fn cm2015_ex5_twisted_hex20_cube_parabolic_curve() {
 
 /// CM 2015 Benchmark 5b: 3D Tet4 mesh crossed by the spiral curve of Eq. (9)
 #[test]
-#[serial]
 fn cm2015_ex6_tet4_spiral_eq9() {
-    let mut mesh = Unstructured::quarter_ring_3d(1.0, 2.0, 1.0, 2, 4, GeoKind::Tet4, Some(0.02), false).unwrap();
+    let mut mesh = Mesher::quarter_ring_3d(1.0, 2.0, 1.0, 2, 4, 2, GeoKind::Tet4, Some(0.02), false).unwrap();
     // Eq. (9) of Durand, Farias & Pedroso (2015) restricted to the quarter-ring arc alpha(s) in [0.1, 1.4]
     let spiral = Curve::Function(Box::new(|s: f64| {
         let rr = 1.5;

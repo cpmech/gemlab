@@ -122,8 +122,8 @@ mod tests {
     use crate::mesh::{GeoKind, Mesh};
     use crate::recovery;
     use crate::shapes::Scratchpad;
-    use russell_lab::{vec_approx_eq, Vector};
-    use russell_tensor::{t1_approx_eq, Tensor1};
+    use russell_lab::{Vector, vec_approx_eq};
+    use russell_tensor::{Tensor1, t1_approx_eq};
 
     #[test]
     fn capture_some_errors() {

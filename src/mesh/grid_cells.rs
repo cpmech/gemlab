@@ -1,10 +1,10 @@
+use super::Mesh;
 use super::draw::canvas2d::{draw_cell_outline, draw_lattice, edge_path, parse_color};
 use super::draw::{Camera3D, Canvas, Layout, Stroke};
-use super::Mesh;
+use crate::StrError;
 use crate::geometry::{tetrahedron_coords, triangle_coords};
 use crate::shapes::GeoKind;
 use crate::util::calc_container_key;
-use crate::StrError;
 use figsvg::Anchor;
 use russell_stat::Histogram;
 use russell_tensor::Tensor1;
@@ -934,13 +934,10 @@ fn draw_cell_3d(
 mod tests {
     use super::GridCells;
     use crate::mesh::draw::{Camera3D, Canvas, Layout};
-    use crate::mesh::{
-        Cell, Mesh, Point, Samples, Structured, Unstructured, GRID_CELLS_BORDER_TOL, GRID_CELLS_TOLERANCE,
-    };
+    use crate::mesh::{Cell, GRID_CELLS_BORDER_TOL, GRID_CELLS_TOLERANCE, Mesh, Mesher, Point, Samples, Structured};
     use crate::shapes::GeoKind;
     use russell_lab::array_approx_eq;
     use russell_tensor::Tensor1;
-    use serial_test::serial; // because the trigen/tetgen C libraries are not thread-safe
 
     /// Generates a quarter-ring mesh (curved cells) with the given kind
     fn quarter_ring(kind: GeoKind) -> Mesh {
@@ -978,9 +975,9 @@ mod tests {
         }
         if kind.is_tri_or_tet() {
             if kind.ndim() == 2 {
-                Unstructured::quarter_ring_2d(rmin, rmax, 2, 3, kind, None, false).unwrap()
+                Mesher::quarter_ring_2d(rmin, rmax, 2, 3, kind, None, false).unwrap()
             } else {
-                Unstructured::quarter_ring_3d(rmin, rmax, 0.5, 2, 3, kind, None, false).unwrap()
+                Mesher::quarter_ring_3d(rmin, rmax, 0.5, 2, 3, 1, kind, None, false).unwrap()
             }
         } else if kind.ndim() == 2 {
             Structured::quarter_ring_2d(rmin, rmax, &[1.0, 1.0], 3, kind, false).unwrap()
@@ -1025,7 +1022,6 @@ mod tests {
     ];
 
     #[test]
-    #[serial]
     fn search_works_with_all_continuum_kinds() {
         for kind in CONTINUUM_KINDS {
             let mesh = quarter_ring(kind);
@@ -1075,7 +1071,6 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn search_works_on_curved_boundaries() {
         // points just inside the curved outer boundary (r = 2) are found in the higher-order cells
         for kind in [

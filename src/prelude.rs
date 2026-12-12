@@ -4,9 +4,9 @@
 //! access to commonly used functionality.
 
 pub use crate::mesh::{
-    embed_curves, join_meshes, At, Block, Camera3D, Cell, CellId, CellMarker, Curve, Draw, Edge, Edges,
-    EmbeddedCurveSegment, Face, Faces, Features, IntersectCurveOptions, Layout, Mesh, Point, PointId, PointMarker,
-    Structured, Style2D, Style3D, Unstructured,
+    At, Block, Camera3D, Cell, CellId, CellMarker, Curve, Draw, Edge, Edges, EmbeddedCurveSegment, Face, Faces,
+    Features, HexStrategy, IntersectCurveOptions, Layout, Mesh, Mesher, Mesher2d, Mesher3d, MesherEffort, Point,
+    PointId, PointMarker, QuadStrategy, SmoothPreset, Structured, Style2D, Style3D, embed_curves, join_meshes,
 };
 pub use crate::shapes::{GeoClass, GeoKind, Scratchpad};
 pub use crate::util::any_x;

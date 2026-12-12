@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.0.0] - 2026-12-12
+
+### Added
+
+- Pure-Rust unstructured 2D and 3D FEA mesh generation through `Mesher`, `Mesher2d`, and
+  `Mesher3d` backed by `meshcraft` 0.2 (`meshcraft::fea`), supporting `Tri*`, `Qua*`, `Tet*`,
+  and `Hex*` elements with zero C/C++ build dependencies and full thread safety.
+- Intent-based meshing controls (`QuadStrategy`, `HexStrategy`, `SmoothPreset`, `MesherEffort`),
+  plus `Mesh::smooth`, `Mesh::improve_tets`, `Mesh::from_meshcraft` (zero-copy owned cell move),
+  `Mesh::from_meshcraft_ref`, and `Mesh::to_meshcraft`.
+- `Mesh::convert_3d` supporting 3D order elevation (`Tet4/10 -> Tet20`, `Hex8/20 -> Hex32`) with
+  `marked_edges`/`marked_faces` remapping and boundary marker propagation.
+- Generalized `Mesher::quarter_ring_2d` (supporting both `Tri*` and `Qua*` with exact circular
+  curving) and 9-argument `Mesher::quarter_ring_3d(..., nz, target, max_volume, renumber)`
+  (supporting both `Tet*` and `Hex*`).
+
+### Changed
+
+- **Breaking:** upgraded Rust edition from `2021` to `2024`.
+- **Breaking:** removed the C/C++ `tritet` dependency, `Unstructured`, `msh2tri`, and `msh2tet`
+  binaries; use `Mesher` (`Mesher::planar`, `Mesher::solid`, `Mesher::from_pslg`,
+  `Mesher::from_plc`, `Mesher::quarter_ring_2d`, `Mesher::quarter_ring_3d`) instead.
+
+### Fixed
+
+- `Mesh::convert_2d` now preserves and remaps `marked_edges` and propagates edge markers when
+  elevating from linear `Tri3`/`Qua4` meshes.
+
 ## [5.8.0] - 2026-12-12
 
 ### Changed

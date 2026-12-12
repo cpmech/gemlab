@@ -1,6 +1,6 @@
 use super::Gauss;
-use crate::shapes::Scratchpad;
 use crate::StrError;
+use crate::shapes::Scratchpad;
 
 /// Implements the integration of a scalar field over a geometric shape
 ///

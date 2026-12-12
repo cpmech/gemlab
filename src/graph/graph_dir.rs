@@ -1,7 +1,7 @@
-use crate::mesh::Layout;
 use crate::StrError;
+use crate::mesh::Layout;
 use figsvg::annotate::arrow_head;
-use figsvg::{Anchor, Canvas, Color, Stroke, Transform, MEDIUM_PX};
+use figsvg::{Anchor, Canvas, Color, MEDIUM_PX, Stroke, Transform};
 use russell_lab::AsArray2D;
 use russell_lab::{Matrix, NumMatrix};
 use std::cmp;

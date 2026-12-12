@@ -1,6 +1,6 @@
-use gemlab::shapes::{GeoKind, Scratchpad};
 use gemlab::StrError;
-use russell_lab::{vec_approx_eq, Vector};
+use gemlab::shapes::{GeoKind, Scratchpad};
+use russell_lab::{Vector, vec_approx_eq};
 
 fn main() -> Result<(), StrError> {
     //    3-------------2         ξ₀   ξ₁

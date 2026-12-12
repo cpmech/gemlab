@@ -2,8 +2,8 @@ use super::algorithms::{extract_all_2d_edges, extract_all_faces, extract_feature
 use super::{At, CellId, Mesh, PointId, Triangulation};
 use super::{Edge, EdgeKey, Edges, MapEdge2dToCells, MapPointToEdges};
 use super::{Face, FaceKey, Faces, MapFaceToCells, MapPointToFaces};
-use crate::util::GridSearch;
 use crate::StrError;
+use crate::util::GridSearch;
 use russell_lab::sort2;
 use std::collections::{HashMap, HashSet};
 

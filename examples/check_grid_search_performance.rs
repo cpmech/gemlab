@@ -17,18 +17,29 @@ fn run(grid_search_ndiv: usize, nr: usize, na: usize) -> Result<(), StrError> {
     let delta_x = (R2 - R1) / (nr as f64);
     let global_max_volume = Some(delta_x * delta_x * delta_x / den);
     println!("max vol         = {:?}", global_max_volume);
-    let mesh = Unstructured::quarter_ring_3d(R1, R2, THICKNESS, nr, na, GeoKind::Tet10, global_max_volume, false)?;
+    let mesh = Mesher::quarter_ring_3d_with_effort(
+        R1,
+        R2,
+        THICKNESS,
+        nr,
+        na,
+        1,
+        GeoKind::Tet10,
+        global_max_volume,
+        MesherEffort::Fast,
+        false,
+    )?;
     println!("mesh generation : {}", format_nanoseconds(sw.stop()));
 
     sw.reset();
     mesh.check_all()?;
     println!("check_all       : {}", format_nanoseconds(sw.stop()));
 
-    sw.reset();
-    mesh.check_overlapping_points(0.001)?;
-    println!("check_overlap.  : {}", format_nanoseconds(sw.stop()));
+    let tol = 1e-4;
 
-    let tol = 0.001;
+    sw.reset();
+    mesh.check_overlapping_points(tol)?;
+    println!("check_overlap.  : {}", format_nanoseconds(sw.stop()));
 
     let (xmin, xmax) = mesh.get_limits();
     sw.reset();

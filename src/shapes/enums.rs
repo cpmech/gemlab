@@ -1,6 +1,6 @@
 use super::{
-    Hex20, Hex32, Hex8, Lin2, Lin3, Lin4, Lin5, Qua12, Qua16, Qua17, Qua4, Qua8, Qua9, Tet10, Tet20, Tet4, Tri10,
-    Tri15, Tri3, Tri6,
+    Hex8, Hex20, Hex32, Lin2, Lin3, Lin4, Lin5, Qua4, Qua8, Qua9, Qua12, Qua16, Qua17, Tet4, Tet10, Tet20, Tri3, Tri6,
+    Tri10, Tri15,
 };
 use crate::StrError;
 use russell_lab::{Matrix, Vector};

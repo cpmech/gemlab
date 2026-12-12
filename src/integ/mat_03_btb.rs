@@ -148,7 +148,7 @@ mod tests {
     use crate::integ::{self, AnalyticalQua4, AnalyticalQua8, AnalyticalTet4, AnalyticalTri3, CommonArgs, Gauss};
     use crate::recovery;
     use crate::shapes::{GeoKind, Scratchpad};
-    use russell_lab::{approx_eq, mat_approx_eq, Matrix, Vector};
+    use russell_lab::{Matrix, Vector, approx_eq, mat_approx_eq};
     use russell_tensor::{Tensor1, Tensor2};
 
     /// Spatially varying full anisotropic tensor in 2D (symmetric Mandel components)

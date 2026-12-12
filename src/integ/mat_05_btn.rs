@@ -1,8 +1,8 @@
 use super::CommonArgs;
-use crate::shapes::Scratchpad;
 use crate::StrError;
+use crate::shapes::Scratchpad;
 use russell_lab::math::SQRT_2;
-use russell_lab::{mat_mat_mul, Matrix, Vector};
+use russell_lab::{Matrix, Vector, mat_mat_mul};
 use russell_tensor::Tensor2;
 
 /// Implements the gradient(Ba) times tensor(T) times shape(N) integration case 05 (e.g., coupling matrix)
@@ -699,12 +699,12 @@ where
 
 #[cfg(test)]
 mod tests {
+    use crate::StrError;
     use crate::integ::testing::aux;
     use crate::integ::{self, AnalyticalQua8, AnalyticalTet4, CommonArgs, Gauss};
     use crate::recovery::get_points_coords;
     use crate::shapes::{GeoKind, Scratchpad};
-    use crate::StrError;
-    use russell_lab::{approx_eq, mat_approx_eq, Matrix, Vector};
+    use russell_lab::{Matrix, Vector, approx_eq, mat_approx_eq};
     use russell_tensor::{Tensor1, Tensor2};
 
     /// Callback that does nothing (used in the error tests)

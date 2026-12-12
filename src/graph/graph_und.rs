@@ -1,5 +1,5 @@
-use crate::mesh::{Mesh, PointId};
 use crate::StrError;
+use crate::mesh::{Mesh, PointId};
 use russell_lab::AsArray2D;
 use std::collections::{HashSet, VecDeque};
 

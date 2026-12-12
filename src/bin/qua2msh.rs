@@ -1,5 +1,5 @@
-use gemlab::mesh::{Blocks2d, Draw, GeoKind, Structured};
 use gemlab::StrError;
+use gemlab::mesh::{Blocks2d, Draw, GeoKind, Structured};
 use std::path::Path;
 use std::path::PathBuf;
 use structopt::StructOpt;

@@ -251,8 +251,8 @@ mod tests {
         self, draw_point_coords_2d, extract_edge, extract_face, gen_scratchpad_with_coords,
         gen_scratchpad_with_coords_aligned,
     };
-    use crate::shapes::{GeoKind, Scratchpad};
     use crate::StrError;
+    use crate::shapes::{GeoKind, Scratchpad};
     use russell_lab::{approx_eq, deriv1_approx_eq};
 
     const SAVE_FIGURE: bool = false;

@@ -1,5 +1,5 @@
-use gemlab::prelude::*;
 use gemlab::StrError;
+use gemlab::prelude::*;
 
 fn main() -> Result<(), StrError> {
     // 1.0  5------,6.------7

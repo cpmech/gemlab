@@ -1,5 +1,5 @@
-use crate::shapes::{GeoClass, GeoKind};
 use crate::StrError;
+use crate::shapes::{GeoClass, GeoKind};
 use russell_lab::Matrix;
 
 /// Holds a set of integration points ("Gauss") associated with a GeoClass

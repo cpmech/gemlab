@@ -1,7 +1,7 @@
 use gemlab::integ::{self, AnalyticalTri3, CommonArgs, Gauss};
 use gemlab::prelude::*;
 use gemlab::shapes::Tri3;
-use russell_lab::{mat_approx_eq, vec_approx_eq, Matrix, Vector};
+use russell_lab::{Matrix, Vector, mat_approx_eq, vec_approx_eq};
 
 // Example 5.6.1 from Lewis et al. Page 146
 // Lewis RW, Nithiarasu R, Seetharamu KN (2004) Fundamentals of

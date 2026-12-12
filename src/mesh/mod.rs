@@ -38,6 +38,8 @@ mod blocks2d;
 mod blocks3d;
 mod check;
 mod convert_2d;
+mod convert_3d;
+mod convert_meshcraft;
 mod core;
 mod draw;
 mod draw_cell;
@@ -46,9 +48,9 @@ mod enums;
 mod faces;
 mod features;
 mod generators_qua_hex;
-mod generators_tri_tet;
 mod grid_cells;
 mod join_meshes;
+mod mesher;
 mod paraview;
 mod read_text_mesh;
 mod read_write_bin;
@@ -57,8 +59,8 @@ mod triangulate_surface;
 mod write_text_file;
 
 pub use algorithms::{
-    embed_curves, intersect_curve, BisectionTrial, Curve, CurveFn, CurveIntersection, CurveSegment,
-    EmbeddedCurveSegment, IntersectCurveOptions,
+    BisectionTrial, Curve, CurveFn, CurveIntersection, CurveSegment, EmbeddedCurveSegment, IntersectCurveOptions,
+    embed_curves, intersect_curve,
 };
 pub use as_cell::*;
 pub use block::*;
@@ -74,9 +76,9 @@ pub use enums::*;
 pub use faces::*;
 pub use features::*;
 pub use generators_qua_hex::*;
-pub use generators_tri_tet::*;
 pub use grid_cells::*;
 pub use join_meshes::*;
+pub use mesher::*;
 pub use samples::*;
 pub use triangulate_surface::*;
 

@@ -1,7 +1,7 @@
-use crate::shapes::{GeoKind, Scratchpad};
 use crate::StrError;
+use crate::shapes::{GeoKind, Scratchpad};
 use russell_lab::math::SQRT_2;
-use russell_lab::{mat_mat_mul, mat_t_mat_mul, Matrix, Vector};
+use russell_lab::{Matrix, Vector, mat_mat_mul, mat_t_mat_mul};
 use russell_tensor::{LinElasticity, Tensor2};
 
 /// Performs analytical integrations on a Tri3

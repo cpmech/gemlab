@@ -1,7 +1,7 @@
+use gemlab::StrError;
 use gemlab::geometry::{Circle2d, Point2d};
 use gemlab::mesh::{Canvas, Layout};
 use gemlab::util::GridSearch;
-use gemlab::StrError;
 use russell_lab::math::PI;
 use std::collections::HashSet;
 

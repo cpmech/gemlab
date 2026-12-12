@@ -1,7 +1,7 @@
-use gemlab::integ::{scalar_field, Gauss};
+use gemlab::StrError;
+use gemlab::integ::{Gauss, scalar_field};
 use gemlab::prelude::*;
 use gemlab::recovery::get_points_coords;
-use gemlab::StrError;
 use russell_lab::approx_eq;
 use russell_lab::math::PI;
 

@@ -1,5 +1,5 @@
-use crate::mesh::Constraint3d;
 use crate::StrError;
+use crate::mesh::Constraint3d;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::fs::{self, File};

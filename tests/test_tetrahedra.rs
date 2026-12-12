@@ -1,6 +1,6 @@
+use gemlab::StrError;
 use gemlab::mesh::{At, Features, Mesh};
 use gemlab::util::any_x;
-use gemlab::StrError;
 use std::collections::HashMap;
 
 #[test]

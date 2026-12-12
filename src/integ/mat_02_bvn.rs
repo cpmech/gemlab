@@ -130,7 +130,7 @@ mod tests {
     use crate::integ::testing::aux;
     use crate::integ::{self, AnalyticalTet4, AnalyticalTri3, CommonArgs, Gauss};
     use crate::recovery;
-    use russell_lab::{mat_approx_eq, Matrix, Vector};
+    use russell_lab::{Matrix, Vector, mat_approx_eq};
     use russell_tensor::Tensor1;
 
     #[test]

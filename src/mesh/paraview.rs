@@ -170,7 +170,7 @@ impl Mesh {
 
 #[cfg(test)]
 mod tests {
-    use crate::{mesh::Samples, StrError};
+    use crate::{StrError, mesh::Samples};
     use std::fs;
 
     #[test]

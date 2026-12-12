@@ -1,7 +1,7 @@
+use gemlab::StrError;
 use gemlab::integ::Gauss;
 use gemlab::shapes::GeoClass;
-use gemlab::StrError;
-use russell_lab::{mat_pseudo_inverse, mat_to_mathematica, mat_to_static_array, Matrix};
+use russell_lab::{Matrix, mat_pseudo_inverse, mat_to_mathematica, mat_to_static_array};
 use std::fmt::Write;
 use std::fs::{self, File};
 use std::io::Write as IoWrite;

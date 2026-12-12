@@ -108,7 +108,7 @@ mod tests {
     use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::{GeoKind, Scratchpad};
     use russell_lab::math::ONE_BY_3;
-    use russell_tensor::{t1_approx_eq, Tensor1};
+    use russell_tensor::{Tensor1, t1_approx_eq};
 
     #[test]
     fn calc_coords_handles_errors() {
@@ -119,7 +119,7 @@ mod tests {
             Some("all components of the coordinates matrix must be set first")
         );
         pad.set_xx(2, 1, 0.0); // setting the last component
-                               // (cannot really check that all components have been set)
+        // (cannot really check that all components have been set)
         pad.calc_coords(&mut x, &[0.0, 0.0]).unwrap();
     }
 

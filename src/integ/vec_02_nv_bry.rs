@@ -139,7 +139,7 @@ mod tests {
     use crate::recovery;
     use crate::shapes::{GeoKind, Scratchpad};
     use russell_lab::math::SQRT_2;
-    use russell_lab::{vec_approx_eq, Vector};
+    use russell_lab::{Vector, vec_approx_eq};
     use russell_tensor::Tensor1;
 
     // to test if variables are cleared before sum

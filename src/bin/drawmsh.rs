@@ -1,5 +1,5 @@
-use gemlab::mesh::{Draw, Mesh, Style2D};
 use gemlab::StrError;
+use gemlab::mesh::{Draw, Mesh, Style2D};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;

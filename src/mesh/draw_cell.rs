@@ -74,8 +74,8 @@ impl Mesh {
 
 #[cfg(test)]
 mod tests {
-    use crate::mesh::draw::{Camera3D, Canvas, Layout, Stroke};
     use crate::mesh::Samples;
+    use crate::mesh::draw::{Camera3D, Canvas, Layout, Stroke};
     use crate::shapes::GeoKind;
 
     fn layout() -> Layout {

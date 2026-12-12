@@ -140,7 +140,7 @@ mod tests {
     use crate::integ::{self, AnalyticalTet4, AnalyticalTri3, CommonArgs, Gauss};
     use crate::recovery;
     use crate::shapes::{GeoKind, Scratchpad};
-    use russell_lab::{approx_eq, vec_approx_eq, Vector};
+    use russell_lab::{Vector, approx_eq, vec_approx_eq};
 
     #[test]
     fn capture_some_errors() {

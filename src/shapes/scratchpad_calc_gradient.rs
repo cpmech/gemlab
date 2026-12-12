@@ -1,5 +1,5 @@
-use super::scratchpad_cache::ksi_key;
 use super::Scratchpad;
+use super::scratchpad_cache::ksi_key;
 use crate::StrError;
 use russell_lab::mat_mat_mul;
 
@@ -163,9 +163,9 @@ impl Scratchpad {
 
 #[cfg(test)]
 mod tests {
+    use crate::StrError;
     use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::{GeoKind, Scratchpad};
-    use crate::StrError;
     use russell_lab::math::ONE_BY_3;
     use russell_lab::{approx_eq, deriv1_approx_eq};
     use russell_tensor::Tensor1;

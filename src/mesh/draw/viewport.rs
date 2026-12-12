@@ -203,11 +203,7 @@ pub(crate) fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
     (first..=last)
         .map(|k| {
             let value = k as f64 * step;
-            if value.abs() < step * 1e-9 {
-                0.0
-            } else {
-                value
-            }
+            if value.abs() < step * 1e-9 { 0.0 } else { value }
         })
         .collect()
 }
@@ -233,11 +229,7 @@ pub(crate) fn format_tick(value: f64, step: f64) -> String {
             text.pop();
         }
     }
-    if text == "-0" {
-        "0".to_string()
-    } else {
-        text
-    }
+    if text == "-0" { "0".to_string() } else { text }
 }
 
 #[cfg(test)]

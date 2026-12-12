@@ -1,6 +1,6 @@
 use super::{Cell, Mesh, Point, PointId};
-use crate::shapes::GeoKind;
 use crate::StrError;
+use crate::shapes::GeoKind;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{BufRead, BufReader};

@@ -197,7 +197,7 @@ fn add_to_d_axisymmetric<const N: usize>(
 mod tests {
     use crate::integ::testing::aux;
     use crate::integ::{self, AnalyticalTet4, AnalyticalTri3, CommonArgs, Gauss};
-    use russell_lab::{vec_approx_eq, Matrix, Vector};
+    use russell_lab::{Matrix, Vector, vec_approx_eq};
     use russell_tensor::Tensor2;
 
     #[test]

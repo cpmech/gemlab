@@ -9,12 +9,12 @@ pub use figsvg::{Anchor, Canvas, Color, Fill, LineStyle, Stroke, Transform};
 pub use viewport::Layout;
 
 use super::canvas2d::{
-    draw_cell_ids, draw_cells, draw_frame, draw_normal_vector, draw_point_dots, draw_point_ids, parse_color,
-    EDGE_MARKER_PX,
+    EDGE_MARKER_PX, draw_cell_ids, draw_cells, draw_frame, draw_normal_vector, draw_point_dots, draw_point_ids,
+    parse_color,
 };
 use super::{Features, Mesh};
-use crate::shapes::Scratchpad;
 use crate::StrError;
+use crate::shapes::Scratchpad;
 use figsvg::{
     Anchor as FigAnchor, Canvas as FigCanvas, Color as FigColor, Stroke as FigStroke, Transform as FigTransform,
 };

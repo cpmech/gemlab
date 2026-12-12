@@ -1,5 +1,5 @@
-use super::scratchpad_cache::ksi_key;
 use super::Scratchpad;
+use super::scratchpad_cache::ksi_key;
 use crate::StrError;
 use russell_lab::{mat_inverse, mat_mat_mul};
 
@@ -181,10 +181,10 @@ impl Scratchpad {
 #[cfg(test)]
 mod tests {
     use super::DET_JAC_NOT_AVAILABLE;
+    use crate::StrError;
     use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::{GeoKind, Scratchpad};
-    use crate::StrError;
-    use russell_lab::{deriv1_approx_eq, Matrix};
+    use russell_lab::{Matrix, deriv1_approx_eq};
     use russell_tensor::Tensor1;
 
     #[test]
@@ -198,7 +198,7 @@ mod tests {
         // bugged Jacobian matrix
         // (this would only happen if the user messes up the properties of Scratchpad directly)
         pad.set_xx(2, 1, 0.0); // setting the last component
-                               // (cannot really check that all components have been set)
+        // (cannot really check that all components have been set)
         pad.jacobian = Matrix::new(0, 0);
         assert_eq!(pad.calc_jacobian(&[0.0, 0.0]).err(), Some("matrices are incompatible"));
     }

@@ -1,7 +1,7 @@
 use super::{GeoClass, Scratchpad};
+use crate::StrError;
 use crate::mesh::Camera3D;
 use crate::mesh::Layout;
-use crate::StrError;
 use figsvg::{Anchor, Canvas, Color, Stroke};
 use russell_tensor::Tensor1;
 use std::path::Path;
@@ -268,8 +268,8 @@ fn draw_edge_3d(canvas: &mut Canvas, camera: &Camera3D, edge_pad: &mut Scratchpa
 #[cfg(test)]
 mod tests {
     use crate::mesh::{Canvas, Color, Layout};
-    use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::GeoKind;
+    use crate::shapes::scratchpad_testing::aux;
 
     const SAVE_FIGURE: bool = false;
 

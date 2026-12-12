@@ -1,6 +1,6 @@
 use super::{Cell, Features, Mesh, Point};
-use crate::util::GridSearch;
 use crate::StrError;
+use crate::util::GridSearch;
 use russell_lab::{sort2, sort4};
 use std::collections::HashMap;
 

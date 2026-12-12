@@ -1,5 +1,5 @@
-use gemlab::mesh::{Features, Samples};
 use gemlab::StrError;
+use gemlab::mesh::{Features, Samples};
 use std::collections::HashMap;
 
 #[test]

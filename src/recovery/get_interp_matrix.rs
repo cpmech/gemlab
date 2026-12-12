@@ -104,7 +104,7 @@ mod tests {
     use super::get_interp_matrix;
     use crate::integ::Gauss;
     use crate::shapes::{GeoKind, Scratchpad};
-    use russell_lab::{approx_eq, Matrix};
+    use russell_lab::{Matrix, approx_eq};
 
     #[test]
     pub fn get_shape_matrix_works() {

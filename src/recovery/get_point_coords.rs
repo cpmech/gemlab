@@ -1,6 +1,6 @@
+use crate::StrError;
 use crate::integ::Gauss;
 use crate::shapes::Scratchpad;
-use crate::StrError;
 use russell_tensor::Tensor1;
 
 /// Calculates the x-y-z coordinates of all integration points

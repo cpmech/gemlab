@@ -150,11 +150,7 @@ impl<'a> Edges<'a> {
         // define a helper function to get the next point, given the current point and edge
         let next_point = |point: PointId, edge: usize| {
             let (a, b) = (self.all[edge].points[0], self.all[edge].points[1]);
-            if a == point {
-                b
-            } else {
-                a
-            }
+            if a == point { b } else { a }
         };
 
         // define a helper function to get the next array of edges, given the current point and edge

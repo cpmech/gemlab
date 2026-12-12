@@ -10,9 +10,9 @@
 //!   using a rod–solid interface element without the need for mesh compatibility, Finite Elements
 //!   in Analysis and Design, 197:103634, <https://doi.org/10.1016/j.finel.2021.103634>
 
+use crate::StrError;
 use crate::mesh::{Cell, CellId, CellMarker, GridCells, Mesh, Point, PointId, PointMarker};
 use crate::shapes::GeoKind;
-use crate::StrError;
 use std::fmt;
 
 /// Defines the signature of a generic parametric curve `x = g(s)` with `s ∈ [0, 1]`
@@ -805,13 +805,12 @@ fn bezier_path(points: &[Vec<f64>], s: f64, control: bool) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{embed_curves, intersect_curve, Curve, IntersectCurveOptions};
-    use crate::mesh::{Cell, GridCells, Mesh, Point, Samples, Structured, Unstructured, GRID_CELLS_BOUNDARY_TOL};
+    use super::{Curve, IntersectCurveOptions, embed_curves, intersect_curve};
+    use crate::mesh::{Cell, GRID_CELLS_BOUNDARY_TOL, GridCells, Mesh, Mesher, Point, Samples, Structured};
     use crate::shapes::GeoKind;
     use russell_lab::math::PI;
     use russell_lab::{approx_eq, array_approx_eq};
     use russell_tensor::Tensor1;
-    use serial_test::serial; // because the trigen/tetgen C libraries are not thread-safe
 
     /// Returns the mesh of the first example of Durand, Farias, and Pedroso (2015)
     ///
@@ -1414,7 +1413,6 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn intersect_curve_works_with_curved_cells_and_curves() {
         // circular arc of radius 1.5 within a quarter ring of Qua8, Qua12, Qua17, Tri6, Tri15
         for kind in [
@@ -1425,7 +1423,7 @@ mod tests {
             GeoKind::Tri15,
         ] {
             let mesh = if kind.is_tri_or_tet() {
-                Unstructured::quarter_ring_2d(1.0, 2.0, 2, 4, kind, None, false).unwrap()
+                Mesher::quarter_ring_2d(1.0, 2.0, 2, 4, kind, None, false).unwrap()
             } else {
                 Structured::quarter_ring_2d(1.0, 2.0, &[1.0, 1.0, 1.0], 4, kind, false).unwrap()
             };
@@ -1446,7 +1444,6 @@ mod tests {
     }
 
     #[test]
-    #[serial]
     fn intersect_curve_works_in_3d() {
         // straight line and helix in hexahedra
         for kind in [GeoKind::Hex8, GeoKind::Hex20, GeoKind::Hex32] {
@@ -1467,7 +1464,7 @@ mod tests {
         }
         // spiral in tetrahedra
         for kind in [GeoKind::Tet4, GeoKind::Tet10] {
-            let mesh = Unstructured::quarter_ring_3d(1.0, 2.0, 1.0, 2, 4, kind, Some(0.01), false).unwrap();
+            let mesh = Mesher::quarter_ring_3d(1.0, 2.0, 1.0, 2, 4, 2, kind, Some(0.02), false).unwrap();
             let spiral = Curve::Function(Box::new(|s: f64| {
                 let a = 0.1 + 1.3 * s;
                 let w = 4.0;

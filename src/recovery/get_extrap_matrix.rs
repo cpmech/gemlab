@@ -1,9 +1,9 @@
 use super::get_interp_matrix;
+use crate::StrError;
 use crate::integ::Gauss;
 use crate::shapes::GeoClass;
 use crate::shapes::Scratchpad;
-use crate::StrError;
-use russell_lab::{mat_inverse, mat_pseudo_inverse, Matrix};
+use russell_lab::{Matrix, mat_inverse, mat_pseudo_inverse};
 
 /// Calculates the extrapolation matrix (integration points to nodes)
 ///
@@ -723,7 +723,7 @@ mod tests {
     use crate::shapes::{GeoClass, GeoKind, Scratchpad};
     use russell_lab::math::PI;
     use russell_lab::{
-        approx_eq, mat_approx_eq, mat_pseudo_inverse, mat_vec_mul, vec_approx_eq, vec_inner, Matrix, Vector,
+        Matrix, Vector, approx_eq, mat_approx_eq, mat_pseudo_inverse, mat_vec_mul, vec_approx_eq, vec_inner,
     };
 
     const SAVE_FIGURE: bool = false;

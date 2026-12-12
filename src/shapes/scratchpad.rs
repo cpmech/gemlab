@@ -488,8 +488,8 @@ mod tests {
     use crate::mesh::Samples;
     use crate::recovery::get_points_coords;
     use crate::shapes::{GeoClass, GeoKind};
-    use russell_lab::{approx_eq, mat_approx_eq, mat_mat_mul, Matrix};
-    use russell_tensor::{t1_approx_eq, Tensor1};
+    use russell_lab::{Matrix, approx_eq, mat_approx_eq, mat_mat_mul};
+    use russell_tensor::{Tensor1, t1_approx_eq};
 
     #[test]
     fn derive_works() {

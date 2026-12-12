@@ -184,7 +184,7 @@ mod tests {
     use crate::shapes::{GeoKind, Scratchpad};
     use russell_lab::approx_eq;
     use russell_lab::math::{ONE_BY_3, SQRT_2, SQRT_3};
-    use russell_tensor::{t1_approx_eq, Tensor1};
+    use russell_tensor::{Tensor1, t1_approx_eq};
 
     #[test]
     fn calc_normal_vector_handles_errors() {

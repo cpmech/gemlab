@@ -12,13 +12,13 @@
 //! [super::canvas2d::curve_commands]; the projection is affine, so the curve on
 //! the page is the projection of the curve in space.
 
-use super::camera3d::{dot, Camera3D, Style3D};
+use super::camera3d::{Camera3D, Style3D, dot};
 use super::canvas2d::edge_path;
 use super::viewport::nice_ticks;
+use crate::StrError;
 use crate::mesh::{Mesh, Point};
 use crate::shapes::GeoKind;
-use crate::StrError;
-use figsvg::{Anchor, Canvas, Color, Stroke, HAIRLINE_PX};
+use figsvg::{Anchor, Canvas, Color, HAIRLINE_PX, Stroke};
 use std::collections::BTreeMap;
 
 /// Margin between the projected model and the canvas edge, in page pixels.
@@ -947,11 +947,7 @@ fn clipped_segments(
                 None
             }
         } else if a.source != SRC_NONE && b.source == SRC_NONE {
-            if b.edge == a.source {
-                Some(a.source)
-            } else {
-                None
-            }
+            if b.edge == a.source { Some(a.source) } else { None }
         } else if a.edge != SRC_NONE && a.edge == b.edge {
             Some(a.edge)
         } else {
@@ -1812,7 +1808,7 @@ fn normalize(a: [f64; 3]) -> Option<[f64; 3]> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::canvas2d::{curve_commands, CurveCommand};
+    use super::super::canvas2d::{CurveCommand, curve_commands};
     use super::*;
     use crate::mesh::{Cell, Samples};
 

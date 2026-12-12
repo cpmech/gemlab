@@ -1,7 +1,7 @@
 use super::{Cell, Features, Mesh, Point};
+use crate::StrError;
 use crate::prelude::PointId;
 use crate::shapes::{GeoClass, GeoKind, Scratchpad};
-use crate::StrError;
 use russell_tensor::Tensor1;
 use std::collections::HashMap;
 
@@ -114,6 +114,23 @@ impl Mesh {
         // maps old point id to new point id
         let mut corners: HashMap<PointId, PointId> = HashMap::new();
 
+        // Build lookup from canonical corner edge (a.min(b), a.max(b)) -> highest-priority edge marker
+        // so marked_edges propagate even when upgrading from linear Tri3/Qua4 (`C2`).
+        let mut marked_edge_lookup: HashMap<(PointId, PointId), i32> = HashMap::new();
+        for &(marker, a, b) in &self.marked_edges {
+            if marker != 0 {
+                let key = (a.min(b), a.max(b));
+                marked_edge_lookup
+                    .entry(key)
+                    .and_modify(|cur| {
+                        if marker > *cur {
+                            *cur = marker;
+                        }
+                    })
+                    .or_insert(marker);
+            }
+        }
+
         // upgrade or downgrade mesh
         for cell_id in 0..ncell {
             // check GeoKind
@@ -129,15 +146,22 @@ impl Mesh {
                 }
             }
 
-            // find markers of points on edges
-            if source_edge_nnode > 2 {
-                for e in 0..nedge {
+            // find markers of points on edges (combining existing mid-edge markers and self.marked_edges)
+            for e in 0..nedge {
+                let c0 = self.cells[cell_id].points[source.edge_node_id(e, 0)];
+                let c1 = self.cells[cell_id].points[source.edge_node_id(e, 1)];
+                let mut em = marked_edge_lookup.get(&(c0.min(c1), c0.max(c1))).copied().unwrap_or(0);
+                if source_edge_nnode > 2 {
                     for i in 2..source_edge_nnode {
                         let m = source.edge_node_id(e, i);
                         let p = self.cells[cell_id].points[m];
-                        edge_point_markers[e] = self.points[p].marker;
+                        let pm = self.points[p].marker;
+                        if pm != 0 && (em == 0 || pm > em) {
+                            em = pm;
+                        }
                     }
                 }
+                edge_point_markers[e] = em;
             }
 
             // set the new cell data
@@ -199,6 +223,13 @@ impl Mesh {
                     });
                     dest.cells[cell_id].points[m] = new_point_id;
                 }
+            }
+        }
+
+        // Preserve and remap marked_edges through the corner ID mapping (`C2`).
+        for &(marker, a, b) in &self.marked_edges {
+            if let (Some(&na), Some(&nb)) = (corners.get(&a), corners.get(&b)) {
+                dest.marked_edges.push((marker, na, nb));
             }
         }
         Ok(dest)

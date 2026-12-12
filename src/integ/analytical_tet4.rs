@@ -1,7 +1,7 @@
-use crate::shapes::{GeoKind, Scratchpad};
 use crate::StrError;
+use crate::shapes::{GeoKind, Scratchpad};
 use russell_lab::math::SQRT_2;
-use russell_lab::{mat_mat_mul, mat_t_mat_mul, Matrix};
+use russell_lab::{Matrix, mat_mat_mul, mat_t_mat_mul};
 use russell_tensor::{LinElasticity, Tensor2};
 
 /// Performs analytical integrations on a Tet4
@@ -453,7 +453,7 @@ impl AnalyticalTet4 {
 mod tests {
     use super::AnalyticalTet4;
     use crate::shapes::{GeoKind, Scratchpad};
-    use russell_lab::{mat_approx_eq, Matrix};
+    use russell_lab::{Matrix, mat_approx_eq};
 
     #[test]
     fn analytical_tet4_works() {

@@ -7,10 +7,10 @@
 //! the 3D renderer, so a curved edge is the exact Bézier of its isoparametric
 //! control nodes (quadratic for `Lin3`, cubic for `Lin4` and `Lin5`).
 
-use super::viewport::{format_tick, nice_step, Layout};
+use super::viewport::{Layout, format_tick, nice_step};
 use crate::mesh::{Features, Mesh};
 use crate::shapes::{GeoKind, Lin5};
-use figsvg::{Anchor, Canvas, Color, Stroke, HAIRLINE_PX, MEDIUM_PX};
+use figsvg::{Anchor, Canvas, Color, HAIRLINE_PX, MEDIUM_PX, Stroke};
 use russell_lab::Vector;
 use std::collections::BTreeMap;
 
@@ -584,11 +584,7 @@ pub(super) fn number(value: f64) -> String {
     if text.ends_with('.') {
         text.pop();
     }
-    if text == "-0" {
-        "0".to_string()
-    } else {
-        text
-    }
+    if text == "-0" { "0".to_string() } else { text }
 }
 
 #[cfg(test)]

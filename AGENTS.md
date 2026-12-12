@@ -62,10 +62,9 @@ curl -sL https://raw.githubusercontent.com/cpmech/rust-cov/v1/check-coverage.bas
   | bash -s -- lcov.info 90
 ```
 
-`src/bin/` is excluded from the gate on purpose: the five mesh converters
-(`msh2tri`, `msh2tet`, `hex2msh`, `qua2msh`, `drawmsh`) have no tests, and the gate
-measures library code. Coverage of the library is 91.94% on that basis; the bare
-`cargo llvm-cov` summary reads 91.29% because of same-line re-counting.
+`src/bin/` is excluded from the gate on purpose: the three mesh utilities
+(`hex2msh`, `qua2msh`, `drawmsh`) have no tests, and the gate
+measures library code.
 
 
 ## Architecture
@@ -76,7 +75,7 @@ measures library code. Coverage of the library is 91.94% on that basis; the bare
 - Errors are `gemlab::StrError = &'static str`; fallible functions return `Result<T, StrError>`.
 
 ## Build prerequisites (system libraries)
-Nothing, for a default build: `russell_lab` 4 links no external BLAS/LAPACK. `open_blas` needs OpenBLAS with its LAPACK headers; `intel_mkl` needs the Intel oneAPI toolkit. Matplotlib (`python-matplotlib` on Arch, `python3-matplotlib` on Debian/Ubuntu) is needed by the tests and examples that draw figures.
+Nothing, for a default build: `russell_lab` 5.8 and `meshcraft` 0.2 are 100% pure Rust (no C/C++ compilers, no external BLAS/LAPACK, and no Python/Matplotlib). `open_blas` needs OpenBLAS with its LAPACK headers; `intel_mkl` needs the Intel oneAPI toolkit.
 
 ## Commands
 - Full tests (same as CI): `cargo test -- --nocapture`
@@ -89,8 +88,8 @@ Nothing, for a default build: `russell_lab` 4 links no external BLAS/LAPACK. `op
 
 ## Gotchas
 - `src/lib.rs` compiles `README.md` as a doctest (`#[cfg(doctest)]`): keep README Rust blocks valid.
-- Tests/examples save plots to `/tmp/gemlab` via `plotpy`; `data/figures/` holds generated SVGs.
+- Tests/examples save SVG figures via `figsvg`; `data/figures/` holds generated SVGs.
 - Unit tests are inline `#[cfg(test)]` modules under `src/**`; integration tests are `tests/test_*.rs`.
 - Mesh fixtures: `data/meshes/*.msh` (`bad_*.msh` are intentionally invalid); JSON inputs in `data/input/`.
 - `Cargo.lock` is gitignored (library crate) — don't try to commit it.
-- CLI binaries in `src/bin/` (`drawmsh`, `hex2msh`, `msh2tet`, `msh2tri`, `qua2msh`) use `structopt`.
+- CLI binaries in `src/bin/` (`drawmsh`, `hex2msh`, `qua2msh`) use `structopt`.

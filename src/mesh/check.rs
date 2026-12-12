@@ -1,8 +1,8 @@
 use super::{Edge, EdgeKey, Face, FaceKey, Mesh};
+use crate::StrError;
 use crate::shapes::DET_JAC_NOT_AVAILABLE;
 use crate::shapes::{GeoCase, Scratchpad};
 use crate::util::GridSearch;
-use crate::StrError;
 use russell_lab::approx_eq;
 use russell_lab::math::ONE_BY_3;
 use russell_tensor::Tensor1;

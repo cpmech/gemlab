@@ -1,6 +1,6 @@
+use gemlab::StrError;
 use gemlab::integ::{self, Gauss};
 use gemlab::shapes::{GeoKind, Scratchpad};
-use gemlab::StrError;
 use russell_lab::Matrix;
 use russell_tensor::LinElasticity;
 

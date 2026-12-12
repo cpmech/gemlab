@@ -1,8 +1,8 @@
 use super::num_divisions;
-use crate::geometry::{point_circle_distance, point_cylinder_distance, point_line_distance, point_point_distance};
-use crate::mesh::canvas2d::{parse_color, LATTICE_LINE_COLOR};
-use crate::mesh::{draw_lattice, Camera3D, Canvas, Color, Layout, Stroke};
 use crate::StrError;
+use crate::geometry::{point_circle_distance, point_cylinder_distance, point_line_distance, point_point_distance};
+use crate::mesh::canvas2d::{LATTICE_LINE_COLOR, parse_color};
+use crate::mesh::{Camera3D, Canvas, Color, Layout, Stroke, draw_lattice};
 use figsvg::Anchor;
 use russell_lab::math::{SQRT_2, SQRT_3};
 use std::collections::{HashMap, HashSet};
@@ -965,7 +965,7 @@ impl fmt::Display for GridSearch {
 
 #[cfg(test)]
 mod tests {
-    use super::{any_x, GridSearch, GS_DEFAULT_TOLERANCE};
+    use super::{GS_DEFAULT_TOLERANCE, GridSearch, any_x};
     use crate::mesh::{Camera3D, Canvas, Layout};
     use russell_lab::math::{SQRT_2, SQRT_3};
     use russell_lab::{approx_eq, array_approx_eq};

@@ -1,7 +1,7 @@
+use gemlab::StrError;
 use gemlab::geometry::{Circle2d, Point2d};
 use gemlab::mesh::{Canvas, Layout};
-use gemlab::util::{any_x, GridSearch};
-use gemlab::StrError;
+use gemlab::util::{GridSearch, any_x};
 use russell_lab::math::PI;
 
 #[test]

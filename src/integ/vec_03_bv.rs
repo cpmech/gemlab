@@ -151,7 +151,7 @@ mod tests {
     use crate::integ::{self, AnalyticalTet4, AnalyticalTri3, CommonArgs, Gauss};
     use crate::recovery;
     use crate::shapes::{GeoKind, Scratchpad};
-    use russell_lab::{approx_eq, vec_approx_eq, Matrix, Vector};
+    use russell_lab::{Matrix, Vector, approx_eq, vec_approx_eq};
     use russell_tensor::Tensor1;
 
     /// Spatially varying vector field: w(x) = {2 + x₀, -1 + 3 x₁, 0.5 - x₂}

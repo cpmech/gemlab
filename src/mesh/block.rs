@@ -1,10 +1,10 @@
 use super::{Cell, Mesh, Point};
+use crate::StrError;
+use crate::mesh::PointId;
 use crate::mesh::draw::canvas2d::parse_color;
 use crate::mesh::draw::{Camera3D, Canvas, Layout, Stroke};
-use crate::mesh::PointId;
-use crate::shapes::{GeoClass, GeoKind, Scratchpad, HEX_EDGE_TO_FACE};
+use crate::shapes::{GeoClass, GeoKind, HEX_EDGE_TO_FACE, Scratchpad};
 use crate::util::{AsArray2D, GridSearch};
-use crate::StrError;
 use russell_lab::math::PI;
 use russell_lab::{sort2, sort4};
 use russell_tensor::Tensor1;

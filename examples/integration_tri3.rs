@@ -1,7 +1,7 @@
+use gemlab::StrError;
 use gemlab::integ::{self, Gauss};
 use gemlab::shapes::{GeoKind, Scratchpad};
-use gemlab::StrError;
-use russell_lab::{vec_approx_eq, Vector};
+use russell_lab::{Vector, vec_approx_eq};
 use russell_tensor::Tensor2;
 
 fn main() -> Result<(), StrError> {

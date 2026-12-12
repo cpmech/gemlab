@@ -1,6 +1,6 @@
 use super::CommonArgs;
-use crate::shapes::Scratchpad;
 use crate::StrError;
+use crate::shapes::Scratchpad;
 use russell_lab::{Matrix, Vector};
 
 /// Implements the shape(Na) times scalar(S) times gradient(B) integration case 04 (e.g., coupling matrix)
@@ -158,7 +158,7 @@ mod tests {
     use crate::integ::testing::aux;
     use crate::integ::{self, AnalyticalQua8, AnalyticalTet4, CommonArgs, Gauss};
     use crate::shapes::{GeoKind, Scratchpad};
-    use russell_lab::{mat_approx_eq, Matrix, Vector};
+    use russell_lab::{Matrix, Vector, mat_approx_eq};
 
     #[test]
     fn capture_some_errors() {

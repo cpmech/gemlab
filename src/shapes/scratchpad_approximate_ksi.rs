@@ -1,6 +1,6 @@
 use super::Scratchpad;
 use crate::StrError;
-use russell_lab::{mat_vec_mul, vec_norm, Norm, Vector};
+use russell_lab::{Norm, Vector, mat_vec_mul, vec_norm};
 use russell_tensor::Tensor1;
 
 impl Scratchpad {
@@ -134,12 +134,12 @@ impl Scratchpad {
 
 #[cfg(test)]
 mod tests {
-    use crate::shapes::scratchpad_testing::aux;
     use crate::shapes::GeoKind;
     use crate::shapes::Scratchpad;
+    use crate::shapes::scratchpad_testing::aux;
     use russell_lab::array_approx_eq;
     use russell_lab::math::{ONE_BY_3, SQRT_3};
-    use russell_tensor::{t1_approx_eq, Tensor1};
+    use russell_tensor::{Tensor1, t1_approx_eq};
 
     #[test]
     fn approximate_ksi_handles_errors() {

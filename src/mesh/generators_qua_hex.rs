@@ -1,7 +1,7 @@
-use super::{join_meshes, ArgsRing, Block, Blocks2d, Blocks3d, Constraint2d, Constraint3d, Mesh};
+use super::{ArgsRing, Block, Blocks2d, Blocks3d, Constraint2d, Constraint3d, Mesh, join_meshes};
+use crate::StrError;
 use crate::graph::GraphUnd;
 use crate::shapes::GeoKind;
-use crate::StrError;
 use russell_lab::math::{COS_PI_BY_8, ONE_BY_SQRT_2, PI, SIN_PI_BY_8, SQRT_2};
 use russell_lab::{sort2, sort4};
 use std::collections::HashMap;
