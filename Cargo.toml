@@ -16,7 +16,7 @@ open_blas = ["russell_lab/open_blas"]
 intel_mkl = ["russell_lab/intel_mkl"]
 
 [dependencies]
-figsvg = "2.1.0"
+figsvg = "2.2.0"
 postcard = { version = "1.2", features = ["use-std"] }
 russell_lab = "5.8"
 russell_stat = "5.8"
@@ -44,8 +44,4 @@ needless_range_loop = "allow"    # allow "for i in a..b" instead of range
 new_without_default = "allow"    # The user is encouraged to call new()
 too_many_arguments = "allow"     # allow functions with many parameters
 type_complexity = "allow"        # allow deeply nested array types (index maps)
-
-# Temporary override until figsvg 2.1.0 is published to crates.io.
-[patch.crates-io]
-figsvg = { path = "../figsvg" }
 

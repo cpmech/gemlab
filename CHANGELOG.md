@@ -9,7 +9,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Breaking:** upgraded the drawing backend from `figsvg` 1.1 to **`figsvg` 2.1.0** and re-exported
+- **Breaking:** upgraded the drawing backend from `figsvg` 1.1 to **`figsvg` 2.2.0** and re-exported
   `Fill` and `LineStyle` alongside `Anchor`, `Canvas`, `Color`, `Stroke`, and `Transform` from
   `gemlab::mesh`. Annotation callbacks passed to `Draw::set_annotation` and `Draw::set_annotation_3d`
   now use `figsvg` 2.x's `Option<Fill>` (`color.fill()` / `color.fill_alpha(alpha)`) and
