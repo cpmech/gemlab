@@ -1,4 +1,4 @@
-//! Pure-Rust unstructured 2D and 3D FEA mesh generation powered by `meshcraft::fea`.
+//! Pure-Rust unstructured 2D and 3D FEA mesh generation powered by `meshcraft::gemlab`.
 //!
 //! Replaces the legacy C/C++ `tritet`-backed `Unstructured` generator with a
 //! thread-safe, deterministic, WASM-capable, multi-element (`Tri*`, `Qua*`,
@@ -10,17 +10,17 @@
 //! - [`Mesh::smooth`] and [`Mesh::improve_tets`]
 //!
 //! Respects the crate-boundary import firewall (`D4`): imports ONLY
-//! `meshcraft::fea::*` and top-level `meshcraft::{Mesh, Cell, Kind, Node, Error, ErrorCode}`.
+//! `meshcraft::gemlab::*` and top-level `meshcraft::{Mesh, Cell, Kind, Node, Error, ErrorCode}`.
 
 use super::convert_meshcraft::map_meshcraft_err;
 use super::{CellMarker, Features, Mesh, PointId, PointMarker};
 use crate::StrError;
 use crate::graph::GraphUnd;
 use crate::shapes::{GeoClass, GeoKind};
-use meshcraft::fea::{
-    self, Curve2D, ElementTarget2D, ElementTarget3D, FeaEffort, FeaRequest2D, FeaRequest3D,
-    HexStrategy as McHexStrategy, PlcInput3D, PslgInput2D, QuadStrategy as McQuadStrategy,
-    SmoothPreset as McSmoothPreset, SurfacePatch3D, SweepAxis3D,
+use meshcraft::gemlab::{
+    self as mc_gemlab, Curve2D, Effort, ElementTarget2D, ElementTarget3D, HexStrategy as McHexStrategy, PlcInput3D,
+    PslgInput2D, QuadStrategy as McQuadStrategy, Request2D, Request3D, SmoothPreset as McSmoothPreset, SurfacePatch3D,
+    SweepAxis3D,
 };
 use russell_lab::math::PI;
 use std::collections::HashMap;
@@ -140,11 +140,11 @@ pub enum MesherEffort {
 }
 
 impl MesherEffort {
-    fn to_mc(self) -> FeaEffort {
+    fn to_mc(self) -> Effort {
         match self {
-            Self::Fast => FeaEffort::Fast,
-            Self::Standard => FeaEffort::Standard,
-            Self::HighQuality => FeaEffort::HighQuality,
+            Self::Fast => Effort::Fast,
+            Self::Standard => Effort::Standard,
+            Self::HighQuality => Effort::HighQuality,
         }
     }
 }
@@ -154,7 +154,7 @@ impl MesherEffort {
 #[derive(Clone, Debug)]
 pub struct Mesher2d {
     input: PslgInput2D,
-    req: FeaRequest2D,
+    req: Request2D,
     renumber: bool,
 }
 
@@ -163,7 +163,7 @@ impl Mesher2d {
     pub fn new() -> Self {
         Self {
             input: PslgInput2D::new(),
-            req: FeaRequest2D::default(),
+            req: Request2D::default(),
             renumber: false,
         }
     }
@@ -303,7 +303,7 @@ impl Mesher2d {
 
         let mut req = self.req.clone();
         req.target = mc_target;
-        let (mc_mesh, _) = fea::generate_2d(&self.input, &req).map_err(|e| map_meshcraft_err(&e))?;
+        let (mc_mesh, _) = mc_gemlab::generate_2d(&self.input, &req).map_err(|e| map_meshcraft_err(&e))?;
         let mut mesh = Mesh::from_meshcraft(mc_mesh, 2)?;
 
         if needs_upgrade {
@@ -321,7 +321,7 @@ impl Mesher2d {
 #[derive(Clone, Debug)]
 pub struct Mesher3d {
     input: PlcInput3D,
-    req: FeaRequest3D,
+    req: Request3D,
     renumber: bool,
 }
 
@@ -330,7 +330,7 @@ impl Mesher3d {
     pub fn new() -> Self {
         Self {
             input: PlcInput3D::new(),
-            req: FeaRequest3D::default(),
+            req: Request3D::default(),
             renumber: false,
         }
     }
@@ -472,7 +472,7 @@ impl Mesher3d {
 
         let mut req = self.req.clone();
         req.target = mc_target;
-        let (mc_mesh, _) = fea::generate_3d(&self.input, &req).map_err(|e| map_meshcraft_err(&e))?;
+        let (mc_mesh, _) = mc_gemlab::generate_3d(&self.input, &req).map_err(|e| map_meshcraft_err(&e))?;
         let mut mesh = Mesh::from_meshcraft(mc_mesh, 3)?;
 
         if needs_upgrade {
@@ -736,7 +736,7 @@ impl Mesher {
                 let area_cap = (mv / dz).max(1.0e-12);
                 h2d = h2d.min(area_cap.sqrt());
             }
-            let mut base_req = FeaRequest2D::new(ElementTarget2D::Qua4);
+            let mut base_req = Request2D::new(ElementTarget2D::Qua4);
             base_req.sizing.target_edge_length = Some(h2d);
             base_req.effort = effort.to_mc();
             let sweep = SweepAxis3D::Extrude {
@@ -746,7 +746,7 @@ impl Mesher {
                 layers: nz,
             };
             let quadratic = target != GeoKind::Hex8;
-            let (mc_mesh, _) = fea::generate_swept_hex(
+            let (mc_mesh, _) = mc_gemlab::generate_swept_hex(
                 &base_builder.input,
                 &base_req,
                 &sweep,
@@ -966,20 +966,20 @@ fn snap_quarter_ring_circles(mesh: &mut Mesh, rmin: f64, rmax: f64) {
 }
 
 impl Mesh {
-    /// Applies boundary-preserving, fixed-topology FEA mesh smoothing (`meshcraft::fea`).
+    /// Applies boundary-preserving, fixed-topology FEA mesh smoothing (`meshcraft::gemlab`).
     pub fn smooth(&self, preset: SmoothPreset) -> Result<Mesh, StrError> {
         let mc = self.to_meshcraft()?;
-        let smoothed = fea::smooth_mesh_fea(&mc, preset.to_mc(), None).map_err(|e| map_meshcraft_err(&e))?;
+        let smoothed = mc_gemlab::smooth_mesh(&mc, preset.to_mc(), None).map_err(|e| map_meshcraft_err(&e))?;
         Mesh::from_meshcraft(smoothed, self.ndim)
     }
 
-    /// Applies boundary-preserving 3D tetrahedral topological improvement (`meshcraft::fea`).
+    /// Applies boundary-preserving 3D tetrahedral topological improvement (`meshcraft::gemlab`).
     pub fn improve_tets(&self, effort: MesherEffort) -> Result<Mesh, StrError> {
         if self.ndim != 3 {
             return Err("improve_tets requires a 3D mesh");
         }
         let mc = self.to_meshcraft()?;
-        let improved = fea::improve_tets_fea(&mc, effort.to_mc(), None).map_err(|e| map_meshcraft_err(&e))?;
+        let improved = mc_gemlab::improve_tets(&mc, effort.to_mc(), None).map_err(|e| map_meshcraft_err(&e))?;
         Mesh::from_meshcraft(improved, 3)
     }
 }

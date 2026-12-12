@@ -10,7 +10,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Pure-Rust unstructured 2D and 3D FEA mesh generation through `Mesher`, `Mesher2d`, and
-  `Mesher3d` backed by `meshcraft` 0.2 (`meshcraft::fea`), supporting `Tri*`, `Qua*`, `Tet*`,
+  `Mesher3d` backed by `meshcraft` 0.2 (`meshcraft::gemlab`), supporting `Tri*`, `Qua*`, `Tet*`,
   and `Hex*` elements with zero C/C++ build dependencies and full thread safety.
 - Intent-based meshing controls (`QuadStrategy`, `HexStrategy`, `SmoothPreset`, `MesherEffort`),
   plus `Mesh::smooth`, `Mesh::improve_tets`, `Mesh::from_meshcraft` (zero-copy owned cell move),
