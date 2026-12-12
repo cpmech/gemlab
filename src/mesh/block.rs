@@ -373,11 +373,7 @@ impl Block {
         // because edge_constraints is a HashMap
         let mut keys: Vec<_> = self.edge_constraints.keys().copied().collect();
         keys.sort();
-        let circle_stroke = Stroke {
-            width: 7.0,
-            color: parse_color("#bfbfbf"),
-            dash: None,
-        };
+        let circle_stroke = Stroke::hairline().with_width(7.0).with_color(parse_color("#bfbfbf"));
         for key in keys {
             match &self.edge_constraints[&key] {
                 Constraint2d::Circle(xc, yc, r) => {
@@ -403,11 +399,7 @@ impl Block {
             return Err("draw_3d requires a 3D block");
         }
         let (xmin, xmax) = self.pad_limits();
-        let cylinder_stroke = Stroke {
-            width: 7.0,
-            color: parse_color("#bfbfbf"),
-            dash: None,
-        };
+        let cylinder_stroke = Stroke::hairline().with_width(7.0).with_color(parse_color("#bfbfbf"));
 
         // draw the cylinder constraints; iterate in deterministic (sorted) order
         // because face_constraints is a HashMap
@@ -1438,11 +1430,9 @@ mod tests {
     const SAVE_FIGURE: bool = false;
 
     fn draw_ring(mesh: &Mesh, args: &ArgsRing, filename: &str) {
-        let stroke = Stroke {
-            width: 7.0,
-            color: Color::new(0xbf, 0xbf, 0xbf),
-            dash: None,
-        };
+        let stroke = Stroke::hairline()
+            .with_width(7.0)
+            .with_color(Color::new(0xbf, 0xbf, 0xbf));
         let mut draw = Draw::new();
         draw.set_annotation(|canvas: &mut Canvas, layout: &Layout| {
             let center = layout.map([0.0, 0.0]);
@@ -1478,11 +1468,7 @@ mod tests {
     }
 
     fn draw_cylinder_test(canvas: &mut Canvas, camera: &Camera3D, a: [f64; 3], b: [f64; 3], radius: f64, color: Color) {
-        let stroke = Stroke {
-            width: 1.0,
-            color,
-            dash: None,
-        };
+        let stroke = Stroke::hairline().with_width(1.0).with_color(color);
         super::draw_cylinder(canvas, camera, a, b, radius, &stroke);
     }
 

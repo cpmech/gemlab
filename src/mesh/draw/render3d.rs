@@ -1237,21 +1237,13 @@ fn polygon_area(points: &[[f64; 2]]) -> f64 {
 }
 
 /// Returns a stroke that paints nothing, used for fill-only shapes.
-fn no_stroke(color: Color) -> Stroke {
-    Stroke {
-        width: 0.0,
-        color,
-        dash: None,
-    }
+fn no_stroke(_color: Color) -> Stroke {
+    Stroke::none()
 }
 
 /// Returns a solid stroke.
 fn solid(width: f64, color: Color) -> Stroke {
-    Stroke {
-        width,
-        color,
-        dash: None,
-    }
+    Stroke::hairline().with_width(width).with_color(color)
 }
 
 /// Draws one polyline, evaluating the quadratic and cubic edge formulas on the
@@ -1391,7 +1383,7 @@ fn draw_scene(
         opts.width,
         opts.height,
         &no_stroke(Color::WHITE),
-        Some(Color::WHITE),
+        Some(Color::WHITE.fill()),
     );
 
     if !opts.hide_3d_grid {
@@ -1410,7 +1402,7 @@ fn draw_scene(
                 Style3D::Book => Color::WHITE,
                 Style3D::Shaded => shade_face(false, face.normal, light),
             };
-            canvas.polygon(&face.screen, &no_stroke(fill), Some(fill));
+            canvas.polygon(&face.screen, &no_stroke(fill), Some(fill.fill()));
         }
         if opts.show_cells {
             for line in &face.outline {
@@ -1429,7 +1421,7 @@ fn draw_scene(
             Style3D::Book => CUT_BOOK_FILL,
             Style3D::Shaded => shade_face(true, face.normal, light),
         };
-        canvas.polygon(&face.screen, &no_stroke(fill), Some(fill));
+        canvas.polygon(&face.screen, &no_stroke(fill), Some(fill.fill()));
     }
 
     // warm cross-section outline drawn on top of the section mosaic
@@ -1548,7 +1540,7 @@ fn draw_arrow(canvas: &mut Canvas, base: [f64; 2], tip: [f64; 2], color: Color) 
     let center = [tip[0] - head * ux, tip[1] - head * uy];
     let left = [center[0] - half * uy, center[1] + half * ux];
     let right = [center[0] + half * uy, center[1] - half * ux];
-    canvas.polygon(&[tip, left, right], &no_stroke(color), Some(color));
+    canvas.polygon(&[tip, left, right], &no_stroke(color), Some(color.fill()));
 }
 
 /// Draws the outward normal vectors of the boundary faces.
@@ -1718,7 +1710,7 @@ fn draw_point_dots(canvas: &mut Canvas, camera: &Camera3D, mesh: &Mesh, style: S
                 continue;
             }
         }
-        canvas.circle(camera.map(p), radius, &stroke, Some(fill));
+        canvas.circle(camera.map(p), radius, &stroke, Some(fill.fill()));
     }
 }
 

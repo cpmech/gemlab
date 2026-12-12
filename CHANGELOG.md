@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.8.0] - 2026-12-12
+
+### Changed
+
+- **Breaking:** upgraded the drawing backend from `figsvg` 1.1 to **`figsvg` 2.1.0** and re-exported
+  `Fill` and `LineStyle` alongside `Anchor`, `Canvas`, `Color`, `Stroke`, and `Transform` from
+  `gemlab::mesh`. Annotation callbacks passed to `Draw::set_annotation` and `Draw::set_annotation_3d`
+  now use `figsvg` 2.x's `Option<Fill>` (`color.fill()` / `color.fill_alpha(alpha)`) and
+  `Stroke::{none, with_style, with_opacity}` builders.
+- `Draw::zoom_indicator` now forwards its `alpha` parameter to `Stroke::with_opacity(alpha)` instead
+  of ignoring transparency, and `GridSearch::draw` / `GridSearch::draw_3d` restore translucent
+  item-marker fills (`fill_alpha`).
+- `Draw::zoom_circle_2d` frames the zoom window rim-to-rim with zero inner margin
+  (`Layout::in_rect_exact`), paints an opaque `#ffffff` background disc beneath the clipped inset,
+  and strokes the inset border with the zoom indicator's configured color, opacity, and linewidth.
+
+## [5.7.0] - 2026-12-10
+
+### Changed
+
+- Updated dependencies (`figsvg` 1.1.0, `russell_lab` / `russell_stat` / `russell_tensor` 5.8).
+
 ## [5.6.0] - 2026-12-03
 
 ### Added

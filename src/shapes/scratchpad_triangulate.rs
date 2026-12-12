@@ -175,11 +175,9 @@ mod tests {
                     let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
                     camera.fit_to_canvas(&points, 600.0, 600.0, 36.0, false, 0.1);
                     let mut canvas = FigCanvas::new(600.0, 600.0);
-                    let stroke = Stroke {
-                        width: 1.0,
-                        color: Color::new(0xfc, 0xb8, 0x27),
-                        dash: None,
-                    };
+                    let stroke = Stroke::hairline()
+                        .with_width(1.0)
+                        .with_color(Color::new(0xfc, 0xb8, 0x27));
                     for t in &triangles {
                         let points: Vec<_> = t.iter().map(|&m| camera.map([xx[m], yy[m], zz[m]])).collect();
                         let mut cx = 0.0;
@@ -188,7 +186,7 @@ mod tests {
                             cx += p[0];
                             cy += p[1];
                         }
-                        canvas.polygon(&points, &stroke, Some(Color::new(0xfe, 0xfd, 0xdc)));
+                        canvas.polygon(&points, &stroke, Some(Color::new(0xfe, 0xfd, 0xdc).fill()));
                         canvas.text(
                             &format!("{}", t[0]),
                             [cx / 3.0, cy / 3.0],

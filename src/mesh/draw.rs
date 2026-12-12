@@ -5,7 +5,7 @@ mod viewport;
 
 pub use camera3d::{Camera3D, Style3D};
 pub use canvas2d::Style2D;
-pub use figsvg::{Anchor, Canvas, Color, Stroke, Transform};
+pub use figsvg::{Anchor, Canvas, Color, Fill, LineStyle, Stroke, Transform};
 pub use viewport::Layout;
 
 use super::canvas2d::{
@@ -599,14 +599,10 @@ impl<'a> Draw<'a> {
     ///
     /// Default: `("#f9d835", 1.0, 2.0)`
     ///
-    /// The figsvg `Color` has no alpha channel, so the 2D renderer strokes the
-    /// indicator with the RGB channels only (at the default alpha of 1.0 nothing is
-    /// lost, and other values are ignored).
-    ///
     /// # Input
     ///
     /// * `color` - color of the zoom indicator as `#rrggbb`
-    /// * `alpha` - transparency of the zoom indicator (kept for compatibility; ignored)
+    /// * `alpha` - opacity of the zoom indicator in `[0, 1]`
     /// * `linewidth` - width of the zoom indicator line
     pub fn zoom_indicator(&mut self, color: &str, alpha: f64, linewidth: f64) -> &mut Self {
         self.zoom_indicator_config = (color.to_string(), alpha, linewidth);
@@ -703,12 +699,11 @@ impl<'a> Draw<'a> {
         };
 
         // indicator rectangle, mapped through the main layout
-        let (color, _alpha, linewidth) = &self.zoom_indicator_config;
-        let stroke = FigStroke {
-            width: *linewidth,
-            color: parse_color(color),
-            dash: None,
-        };
+        let (color, alpha, linewidth) = &self.zoom_indicator_config;
+        let stroke = FigStroke::hairline()
+            .with_width(*linewidth)
+            .with_color(parse_color(color))
+            .with_opacity(*alpha);
         let top_left = layout.map([xmin, ymax]);
         let bottom_right = layout.map([xmax, ymin]);
         canvas.rect(
@@ -751,12 +746,11 @@ impl<'a> Draw<'a> {
         };
 
         // indicator circle, mapped through the main layout
-        let (color, _alpha, linewidth) = &self.zoom_indicator_config;
-        let stroke = FigStroke {
-            width: *linewidth,
-            color: parse_color(color),
-            dash: None,
-        };
+        let (color, alpha, linewidth) = &self.zoom_indicator_config;
+        let stroke = FigStroke::hairline()
+            .with_width(*linewidth)
+            .with_color(parse_color(color))
+            .with_opacity(*alpha);
         canvas.circle(layout.map([xc, yc]), radius * layout.scale(), &stroke, None);
 
         // inset square; (u0, v0) is the bottom-left corner and the side is a fraction of the width
@@ -767,12 +761,7 @@ impl<'a> Draw<'a> {
         let center = [x0 + side * 0.5, y0 + side * 0.5];
 
         // opaque white background disc inside the inset circle
-        let bg_stroke = FigStroke {
-            width: 0.0,
-            color: FigColor::WHITE,
-            dash: None,
-        };
-        canvas.circle(center, side * 0.5, &bg_stroke, Some(FigColor::WHITE));
+        canvas.circle(center, side * 0.5, &FigStroke::none(), Some(FigColor::WHITE.fill()));
 
         // inset content, framed rim-to-rim with zero inner margin and clipped at the inscribed circle
         let clip = canvas.clip_circle(center, side * 0.5);
@@ -1339,9 +1328,7 @@ mod tests {
         assert!(svg.contains(definition), "the inset clip circle is missing");
 
         // opaque white background disc painted before the clipped inset group
-        let background = "<circle cx=\"600\" cy=\"120\" r=\"120\" \
-                          stroke=\"#ffffff\" stroke-width=\"0\" \
-                          stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"#ffffff\" />";
+        let background = "<circle cx=\"600\" cy=\"120\" r=\"120\" stroke=\"none\" fill=\"#ffffff\" />";
         let bg_pos = svg
             .find(background)
             .expect("the opaque white inset background disc is missing");
@@ -1379,6 +1366,20 @@ mod tests {
         assert!(
             inset.contains("M 450 270 L 750 270"),
             "the inset does not map the zoom window rim-to-rim"
+        );
+    }
+
+    #[test]
+    fn draw_2d_zoom_indicator_honors_alpha() {
+        let mesh = Samples::two_qua4();
+        let mut draw = Draw::new();
+        draw.zoom_indicator("#123456", 0.5, 2.0)
+            .zoom_circle_2d(0.5, 0.5, 0.4, 0.6, 0.6, 0.3);
+        let svg = render_2d_text(&mut draw, &mesh, "zoom_circle_alpha");
+        assert!(
+            svg.contains("stroke=\"#123456\" stroke-width=\"2\" stroke-opacity=\"0.5\""),
+            "expected translucent zoom indicator stroke in:\n{}",
+            svg
         );
     }
 

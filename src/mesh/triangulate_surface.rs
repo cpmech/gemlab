@@ -131,12 +131,10 @@ mod tests {
     fn draw_triangles_2d(filename: &str, xx: &[f64], yy: &[f64], triangles: &[Vec<usize>]) {
         let mut canvas = Canvas::new(600.0, 600.0);
         let layout = Layout::new((600.0, 600.0), bounds_2d(xx, yy), false);
-        let stroke = Stroke {
-            width: 1.0,
-            color: Color::new(0xfc, 0xb8, 0x27),
-            dash: None,
-        };
-        let fill = Color::new(0xfe, 0xfd, 0xdc);
+        let stroke = Stroke::hairline()
+            .with_width(1.0)
+            .with_color(Color::new(0xfc, 0xb8, 0x27));
+        let fill = Color::new(0xfe, 0xfd, 0xdc).fill();
         for tri in triangles {
             let points: Vec<[f64; 2]> = tri.iter().map(|&m| layout.map([xx[m], yy[m]])).collect();
             canvas.polygon(&points, &stroke, Some(fill));
@@ -149,12 +147,10 @@ mod tests {
         let mut camera = Camera3D::new(Camera3D::ISO_YAW_DEG, Camera3D::ISO_PITCH_DEG);
         camera.fit_to_canvas(&points, 600.0, 600.0, 36.0, false, 0.1);
         let mut canvas = Canvas::new(600.0, 600.0);
-        let stroke = Stroke {
-            width: 1.0,
-            color: Color::new(0xfc, 0xb8, 0x27),
-            dash: None,
-        };
-        let fill = Color::new(0xfe, 0xfd, 0xdc);
+        let stroke = Stroke::hairline()
+            .with_width(1.0)
+            .with_color(Color::new(0xfc, 0xb8, 0x27));
+        let fill = Color::new(0xfe, 0xfd, 0xdc).fill();
         for tri in triangles {
             let points: Vec<[f64; 2]> = tri.iter().map(|&m| camera.map([xx[m], yy[m], zz[m]])).collect();
             canvas.polygon(&points, &stroke, Some(fill));

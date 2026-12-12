@@ -636,12 +636,8 @@ impl GridSearch {
         }
 
         const MARKER_RADIUS: f64 = 2.5;
-        let marker_fill = Color::new(0xfa, 0xb3, 0x2f);
-        let marker_stroke = Stroke {
-            width: 0.5,
-            color: Color::BLACK,
-            dash: None,
-        };
+        let marker_fill = Color::new(0xfa, 0xb3, 0x2f).fill_alpha(0xaa as f64 / 255.0);
+        let marker_stroke = Stroke::hairline().with_width(0.5);
         for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
             let container = &self.containers[key];
             for id in item_ids {
@@ -682,11 +678,7 @@ impl GridSearch {
         }
 
         // draw the search lattice in all three directions
-        let stroke = Stroke {
-            width: figsvg::HAIRLINE_PX,
-            color: parse_color(LATTICE_LINE_COLOR),
-            dash: None,
-        };
+        let stroke = Stroke::hairline().with_color(parse_color(LATTICE_LINE_COLOR));
         for i in 0..=self.ndiv[0] {
             let x = self.xmin[0] + (self.xmax[0] - self.xmin[0]) * (i as f64) / (self.ndiv[0] as f64);
             for j in 0..=self.ndiv[1] {
@@ -733,12 +725,8 @@ impl GridSearch {
         }
 
         const MARKER_RADIUS: f64 = 2.5;
-        let marker_fill = Color::new(0xfa, 0xb3, 0x2f);
-        let marker_stroke = Stroke {
-            width: 0.5,
-            color: Color::BLACK,
-            dash: None,
-        };
+        let marker_fill = Color::new(0xfa, 0xb3, 0x2f).fill_alpha(0xaa as f64 / 255.0);
+        let marker_stroke = Stroke::hairline().with_width(0.5);
         for (key, item_ids) in container_keys.iter().zip(&item_ids_per_container) {
             let container = &self.containers[key];
             for id in item_ids {
@@ -1301,6 +1289,7 @@ mod tests {
         // item markers and ids
         assert!(svg.contains("<circle"));
         assert!(svg.contains("fill=\"#fab32f\""));
+        assert!(svg.contains("fill-opacity=\"0.667\""));
         assert!(svg.contains("fill=\"#cd0000\""));
         assert!(svg.contains(">100</text>"));
     }

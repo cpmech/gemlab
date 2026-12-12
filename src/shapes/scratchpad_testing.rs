@@ -192,11 +192,7 @@ pub mod aux {
         );
 
         canvas.group(Some(figsvg::Transform::translate(10.0, 30.0)), None, |c| {
-            let grey = Stroke {
-                width: 2.0,
-                color: parse_color("#bfbfbf"),
-                dash: None,
-            };
+            let grey = Stroke::hairline().with_width(2.0).with_color(parse_color("#bfbfbf"));
             c.circle(real.map([0.0, 0.0]), RMIN * real.scale(), &grey, None);
             c.circle(real.map([0.0, 0.0]), RMAX * real.scale(), &grey, None);
             c.line(
@@ -216,7 +212,7 @@ pub mod aux {
                         real.map([x.get(0), x.get(1)]),
                         2.5,
                         &Stroke::hairline(),
-                        Some(Color::BLACK),
+                        Some(Color::BLACK.fill()),
                     );
                 }
             }
@@ -230,7 +226,7 @@ pub mod aux {
                         natural.map([ksi_0.get(i, j), ksi_1.get(i, j)]),
                         2.5,
                         &Stroke::hairline(),
-                        Some(Color::BLACK),
+                        Some(Color::BLACK.fill()),
                     );
                 }
             }

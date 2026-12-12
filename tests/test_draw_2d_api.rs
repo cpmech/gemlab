@@ -25,7 +25,7 @@ fn draw_2d_api_is_public() {
             let _ = layout.scale();
             let _ = layout.bounds();
             let _ = layout.canvas_size();
-            canvas.circle([10.0, 10.0], 1.0, &Stroke::hairline(), Some(Color::BLACK));
+            canvas.circle([10.0, 10.0], 1.0, &Stroke::hairline(), Some(Color::BLACK.fill()));
         });
     draw.all(&mesh, &path).unwrap();
 

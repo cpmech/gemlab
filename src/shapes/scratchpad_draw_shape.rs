@@ -219,7 +219,12 @@ fn label_style(m: usize, m_corner_max: usize) -> (f64, Color) {
 /// Draws a node label with its circular background
 fn draw_label(canvas: &mut Canvas, text: &str, point: [f64; 2], size: f64, rim: Color) {
     let radius = 0.55 * size + 1.5;
-    canvas.circle(point, radius, &Stroke::hairline().with_color(rim), Some(Color::WHITE));
+    canvas.circle(
+        point,
+        radius,
+        &Stroke::hairline().with_color(rim),
+        Some(Color::WHITE.fill()),
+    );
     let text_point = [point[0], point[1] + 0.35 * size];
     canvas.text(text, text_point, size, Anchor::MiddleBaseline, Color::BLACK);
 }
@@ -237,11 +242,7 @@ fn draw_edge(canvas: &mut Canvas, layout: &Layout, edge_pad: &mut Scratchpad, co
         };
         points.push(layout.map([x.get(0), x.get(1)]));
     }
-    let stroke = Stroke {
-        width: 3.0,
-        color,
-        dash: None,
-    };
+    let stroke = Stroke::hairline().with_width(3.0).with_color(color);
     canvas.polyline(&points, &stroke);
 }
 
@@ -258,11 +259,7 @@ fn draw_edge_3d(canvas: &mut Canvas, camera: &Camera3D, edge_pad: &mut Scratchpa
         };
         points.push(camera.map([x.get(0), x.get(1), x.get(2)]));
     }
-    let stroke = Stroke {
-        width: 3.0,
-        color,
-        dash: None,
-    };
+    let stroke = Stroke::hairline().with_width(3.0).with_color(color);
     canvas.polyline(&points, &stroke);
 }
 

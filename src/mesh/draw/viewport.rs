@@ -122,7 +122,7 @@ impl Layout {
     /// Creates a layout that fits a model window into a page rectangle with zero inner margin.
     ///
     /// `rect` is `(x0, y0, width, height)` in page pixels, with `(x0, y0)` the
-    /// top-left corner. Unlike [`Layout::in_rect`], no [`LAYOUT_MARGIN_PX`] padding
+    /// top-left corner. Unlike [`Layout::in_rect`], no `LAYOUT_MARGIN_PX` padding
     /// is subtracted, so a square window `[xc - r, xc + r] x [yc - r, yc + r]` maps
     /// 1-to-1 onto the inscribed circle of a square inset.
     pub fn in_rect_exact(rect: (f64, f64, f64, f64), bounds: (f64, f64, f64, f64), unequal_exes: bool) -> Self {

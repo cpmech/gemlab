@@ -5,7 +5,7 @@ use crate::geometry::{tetrahedron_coords, triangle_coords};
 use crate::shapes::GeoKind;
 use crate::util::calc_container_key;
 use crate::StrError;
-use figsvg::{Anchor, MEDIUM_PX};
+use figsvg::Anchor;
 use russell_stat::Histogram;
 use russell_tensor::Tensor1;
 use std::collections::{HashMap, HashSet};
@@ -718,11 +718,7 @@ impl<'a> GridCells<'a> {
         large_cells.sort();
 
         // container cells
-        let stroke = Stroke {
-            width: MEDIUM_PX,
-            color: parse_color("#fcb827"),
-            dash: None,
-        };
+        let stroke = Stroke::medium().with_color(parse_color("#fcb827"));
         let container_fill = parse_color("#fefddc");
         for &cell_id in &container_cells {
             draw_cell_outline(self.mesh, cell_id, layout, &stroke, Some(container_fill), canvas);
@@ -783,11 +779,7 @@ impl<'a> GridCells<'a> {
         large_cells.sort();
 
         // container cells
-        let stroke = Stroke {
-            width: MEDIUM_PX,
-            color: parse_color("#fcb827"),
-            dash: None,
-        };
+        let stroke = Stroke::medium().with_color(parse_color("#fcb827"));
         let container_fill = parse_color("#fefddc");
         for &cell_id in &container_cells {
             draw_cell_3d(self.mesh, canvas, camera, cell_id, &stroke, Some(container_fill));
@@ -913,12 +905,7 @@ fn draw_cell_3d(
                 let id = cell.points[kind.edge_node_id(e, 0)];
                 corners.push(map_point(id));
             }
-            let fill_stroke = Stroke {
-                width: 0.0,
-                color: fill_color,
-                dash: None,
-            };
-            canvas.polygon(&corners, &fill_stroke, Some(fill_color));
+            canvas.polygon(&corners, &Stroke::none(), Some(fill_color.fill()));
         }
     }
 

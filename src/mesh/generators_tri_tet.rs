@@ -1505,11 +1505,9 @@ mod tests {
 
     fn draw_cylinder_test(canvas: &mut Canvas, camera: &Camera3D, a: [f64; 3], b: [f64; 3], radius: f64) {
         const NSEG: usize = 48;
-        let stroke = Stroke {
-            width: 1.0,
-            color: Color::new(0xff, 0x00, 0x00),
-            dash: None,
-        };
+        let stroke = Stroke::hairline()
+            .with_width(1.0)
+            .with_color(Color::new(0xff, 0x00, 0x00));
         let z = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let length = f64::sqrt(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
         if length <= 0.0 {

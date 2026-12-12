@@ -814,11 +814,9 @@ mod tests {
         let uncorrected = grid(u_nodal_unc);
 
         let mut canvas = Canvas::new(600.0, 400.0);
-        let stroke = Stroke {
-            width: 0.3,
-            color: Color::new(0x1f, 0x77, 0xb4),
-            dash: None,
-        };
+        let stroke = Stroke::hairline()
+            .with_width(0.3)
+            .with_color(Color::new(0x1f, 0x77, 0xb4));
         for (panel, points) in [(0usize, &corrected), (1usize, &uncorrected)] {
             let mut camera = Camera3D::new(30.0, 15.0);
             let mut fit_points = points.clone();

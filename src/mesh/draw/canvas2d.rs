@@ -126,11 +126,9 @@ pub(crate) fn edge_stroke(style: Style2D, boundary: bool) -> Stroke {
                 Stroke::hairline()
             }
         }
-        Style2D::Diagnostic => Stroke {
-            width: if boundary { MEDIUM_PX } else { HAIRLINE_PX },
-            color: Color::new(0x00, 0x55, 0xd4),
-            dash: None,
-        },
+        Style2D::Diagnostic => Stroke::hairline()
+            .with_width(if boundary { MEDIUM_PX } else { HAIRLINE_PX })
+            .with_color(Color::new(0x00, 0x55, 0xd4)),
     }
 }
 
@@ -197,11 +195,7 @@ pub(crate) fn draw_lattice(
     }
     let delta_x = (xmax[0] - xmin[0]) / (ndiv[0] as f64);
     let delta_y = (xmax[1] - xmin[1]) / (ndiv[1] as f64);
-    let stroke = Stroke {
-        width: HAIRLINE_PX,
-        color: parse_color(LATTICE_LINE_COLOR),
-        dash: None,
-    };
+    let stroke = Stroke::hairline().with_color(parse_color(LATTICE_LINE_COLOR));
     for i in 0..=ndiv[0] {
         let x = xmin[0] + delta_x * (i as f64);
         canvas.line(layout.map([x, xmin[1]]), layout.map([x, xmax[1]]), &stroke);
@@ -261,12 +255,7 @@ pub(crate) fn draw_cell_outline(
             let id = cell.points[cell.kind.edge_node_id(e, 0)];
             corners.push(map_point(id));
         }
-        let fill_stroke = Stroke {
-            width: 0.0,
-            color: fill_color,
-            dash: None,
-        };
-        canvas.polygon(&corners, &fill_stroke, Some(fill_color));
+        canvas.polygon(&corners, &Stroke::none(), Some(fill_color.fill()));
     }
     let Some(edge_kind) = cell.kind.edge_kind() else {
         return;
@@ -321,11 +310,7 @@ pub(crate) fn cell_fill(style: Style2D) -> Option<Color> {
 pub(crate) fn lin_cell_stroke(style: Style2D) -> Stroke {
     match style {
         Style2D::Book => Stroke::medium(),
-        Style2D::Diagnostic => Stroke {
-            width: MEDIUM_PX,
-            color: Color::new(0xcd, 0x00, 0x00),
-            dash: None,
-        },
+        Style2D::Diagnostic => Stroke::medium().with_color(Color::new(0xcd, 0x00, 0x00)),
     }
 }
 
@@ -338,11 +323,7 @@ pub(crate) const NORMAL_ARROW_PX: f64 = 5.0;
 /// Draws the cells: the fill, the deduplicated edges, and the lin cells.
 pub(crate) fn draw_cells(mesh: &Mesh, layout: &Layout, style: Style2D, canvas: &mut Canvas) {
     if let Some(fill) = cell_fill(style) {
-        let stroke = Stroke {
-            width: 0.0,
-            color: fill,
-            dash: None,
-        };
+        let stroke = Stroke::none();
         for cell in &mesh.cells {
             if cell.kind.ndim() != 2 {
                 continue;
@@ -352,7 +333,7 @@ pub(crate) fn draw_cells(mesh: &Mesh, layout: &Layout, style: Style2D, canvas: &
                 let id = cell.points[cell.kind.edge_node_id(e, 0)];
                 points.push(layout.map([mesh.points[id].coords[0], mesh.points[id].coords[1]]));
             }
-            canvas.polygon(&points, &stroke, Some(fill));
+            canvas.polygon(&points, &stroke, Some(fill.fill()));
         }
     }
 
@@ -419,7 +400,7 @@ pub(crate) fn draw_point_dots(mesh: &Mesh, layout: &Layout, style: Style2D, canv
             layout.map([point.coords[0], point.coords[1]]),
             radius,
             &stroke,
-            Some(fill),
+            Some(fill.fill()),
         );
     }
 }
@@ -459,7 +440,7 @@ pub(crate) fn draw_normal_vector(canvas: &mut Canvas, base: [f64; 2], tip: [f64;
     let center = [tip[0] - head * ux, tip[1] - head * uy];
     let left = [center[0] - half * uy, center[1] + half * ux];
     let right = [center[0] + half * uy, center[1] - half * ux];
-    canvas.polygon(&[tip, left, right], &Stroke::hairline(), Some(Color::BLACK));
+    canvas.polygon(&[tip, left, right], &Stroke::hairline(), Some(Color::BLACK.fill()));
 }
 
 /// Parses a `#rrggbb` color, falling back to black for any other spelling.

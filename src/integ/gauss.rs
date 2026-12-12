@@ -884,11 +884,7 @@ mod tests {
     fn draw_gauss_points_tri(ng: usize, filename: &str) {
         let mut canvas = Canvas::new(500.0, 500.0);
         let layout = Layout::new((500.0, 500.0), (-0.1, 1.1, -0.1, 1.1), false);
-        let outline = Stroke {
-            width: 2.0,
-            color: Color::BLACK,
-            dash: None,
-        };
+        let outline = Stroke::hairline().with_width(2.0);
         draw_frame(&layout, &mut canvas);
         canvas.polygon(
             &[layout.map([0.0, 0.0]), layout.map([1.0, 0.0]), layout.map([0.0, 1.0])],
@@ -900,7 +896,7 @@ mod tests {
         let gap = 0.015 * layout.scale();
         for (i, point) in gauss.data.iter().enumerate() {
             let at = layout.map([point[0], point[1]]);
-            canvas.circle(at, radius, &Stroke::hairline(), Some(Color::BLACK));
+            canvas.circle(at, radius, &Stroke::hairline(), Some(Color::BLACK.fill()));
             canvas.text(
                 &format!("{}", 1 + i),
                 [at[0], at[1] + gap],
@@ -937,11 +933,7 @@ mod tests {
     fn draw_gauss_points_qua(ng: usize, filename: &str) {
         let mut canvas = Canvas::new(500.0, 500.0);
         let layout = Layout::new((500.0, 500.0), (-1.1, 1.1, -1.1, 1.1), false);
-        let outline = Stroke {
-            width: 2.0,
-            color: Color::BLACK,
-            dash: None,
-        };
+        let outline = Stroke::hairline().with_width(2.0);
         draw_frame(&layout, &mut canvas);
         canvas.rect(
             layout.map([-1.0, 1.0])[0],
@@ -956,7 +948,7 @@ mod tests {
         let gap = 0.03 * layout.scale();
         for (i, point) in gauss.data.iter().enumerate() {
             let at = layout.map([point[0], point[1]]);
-            canvas.circle(at, radius, &Stroke::hairline(), Some(Color::BLACK));
+            canvas.circle(at, radius, &Stroke::hairline(), Some(Color::BLACK.fill()));
             canvas.text(
                 &format!("{}", 1 + i),
                 [at[0], at[1] + gap],
@@ -1041,17 +1033,13 @@ mod tests {
         let mut camera = Camera3D::new(30.0, 15.0);
         camera.fit_to_canvas(&points, 500.0, 500.0, 36.0, false, 0.1);
         let mut canvas = Canvas::new(500.0, 500.0);
-        let stroke = Stroke {
-            width: 2.0,
-            color: Color::BLACK,
-            dash: None,
-        };
+        let stroke = Stroke::hairline().with_width(2.0);
         for (a, b) in edges {
             canvas.line(camera.map(vertices[*a]), camera.map(vertices[*b]), &stroke);
         }
         for (i, point) in gauss.data.iter().enumerate() {
             let at = camera.map([point[0], point[1], point[2]]);
-            canvas.circle(at, 2.5, &Stroke::hairline(), Some(Color::new(0xff, 0x00, 0x00)));
+            canvas.circle(at, 2.5, &Stroke::hairline(), Some(Color::new(0xff, 0x00, 0x00).fill()));
             canvas.text(
                 &format!("{}", 1 + i),
                 at,

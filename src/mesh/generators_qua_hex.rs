@@ -1345,11 +1345,9 @@ mod tests {
                 .show_cell_ids(true)
                 .show_cell_marker(true);
             draw.set_size(1000.0, 1000.0).set_annotation_3d(|canvas, camera| {
-                let stroke = Stroke {
-                    width: 1.0,
-                    color: Color::new(0xd6, 0x8b, 0x13),
-                    dash: None,
-                };
+                let stroke = Stroke::hairline()
+                    .with_width(1.0)
+                    .with_color(Color::new(0xd6, 0x8b, 0x13));
                 const NSEG: usize = 32;
                 let xc = w + m;
                 let yc = l;

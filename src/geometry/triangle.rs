@@ -52,12 +52,10 @@ mod tests {
     fn draw_triangles(filename: &str, triangles: &[[[f64; 2]; 3]]) {
         let mut canvas = Canvas::new(600.0, 600.0);
         let layout = Layout::new((600.0, 600.0), (-0.1, 1.1, -0.1, 1.1), false);
-        let stroke = Stroke {
-            width: 1.0,
-            color: Color::new(0xfc, 0xb8, 0x27),
-            dash: None,
-        };
-        let fill = Color::new(0xfe, 0xfd, 0xdc);
+        let stroke = Stroke::hairline()
+            .with_width(1.0)
+            .with_color(Color::new(0xfc, 0xb8, 0x27));
+        let fill = Color::new(0xfe, 0xfd, 0xdc).fill();
         for (t, triangle) in triangles.iter().enumerate() {
             let points: Vec<[f64; 2]> = triangle.iter().map(|p| layout.map(*p)).collect();
             canvas.polygon(&points, &stroke, Some(fill));

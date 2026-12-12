@@ -248,7 +248,7 @@ fn main() -> Result<(), StrError> {
         .set_cutaway(Some([0.0, 0.0, 1.0, 1.5]))
         .set_annotation_3d(|canvas, camera| {
             let at = camera.map([1.0, 1.0, 1.0]);
-            canvas.circle(at, 4.0, &Stroke::hairline(), Some(Color::new(0xff, 0x00, 0x00)));
+            canvas.circle(at, 4.0, &Stroke::hairline(), Some(Color::new(0xff, 0x00, 0x00).fill()));
         })
         .all(&mesh, &path)?;
     Ok(())
