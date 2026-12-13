@@ -1,4 +1,4 @@
-//! 3D mesh order elevation and conversion (`Tet4/10/20`, `Hex8/20/27/32`) via
+//! 3D mesh order elevation and conversion (`Tet4/10/20`, `Hex8/20/32`) via
 //! isoparametric `Scratchpad` mapping (`C2`).
 //!
 //! Preserves and remaps `marked_edges` and `marked_faces` through the corner map,

@@ -16,6 +16,7 @@ use super::convert_meshcraft::map_meshcraft_err;
 use super::{CellMarker, Features, Mesh, PointId, PointMarker};
 use crate::StrError;
 use crate::graph::GraphUnd;
+use crate::integ::Gauss;
 use crate::shapes::{GeoClass, GeoKind, Scratchpad};
 use meshcraft::gemlab::{
     self as mc_gemlab, Curve2D, Effort, ElementTarget2D, ElementTarget3D, HexStrategy as McHexStrategy, PlcInput3D,
@@ -1003,29 +1004,20 @@ fn cell_jacobians_positive(mesh: &Mesh, cid: usize) -> bool {
         return false;
     };
     mesh.set_pad(&mut pad, &cell.points);
-    let center: &[f64] = if cell.kind.is_tri_or_tet() {
-        if mesh.ndim == 2 {
-            &[1.0 / 3.0, 1.0 / 3.0]
-        } else {
-            &[0.25, 0.25, 0.25]
+    let gauss = Gauss::new(cell.kind);
+    for p in 0..gauss.npoint() {
+        if !pad.calc_jacobian(gauss.coords(p)).is_ok_and(|j| j > 0.0) {
+            return false;
         }
-    } else if mesh.ndim == 2 {
-        &[0.0, 0.0]
-    } else {
-        &[0.0, 0.0, 0.0]
-    };
-    if pad.calc_jacobian(center).is_ok_and(|j| j > 0.0) {
-        let nc = match cell.kind.class() {
-            GeoClass::Tri => 3,
-            GeoClass::Qua => 4,
-            GeoClass::Tet => 4,
-            GeoClass::Hex => 8,
-            GeoClass::Lin => 2,
-        };
-        (0..nc).all(|m| pad.calc_jacobian(cell.kind.reference_coords(m)).is_ok_and(|j| j > 0.0))
-    } else {
-        false
     }
+    let nc = match cell.kind.class() {
+        GeoClass::Tri => 3,
+        GeoClass::Qua => 4,
+        GeoClass::Tet => 4,
+        GeoClass::Hex => 8,
+        GeoClass::Lin => 2,
+    };
+    (0..nc).all(|m| pad.calc_jacobian(cell.kind.reference_coords(m)).is_ok_and(|j| j > 0.0))
 }
 
 /// Project elevated high-order (`Tri10`, `Tri15`, `Qua9`, `Qua12`, `Qua16`, `Qua17`)
@@ -1093,9 +1085,26 @@ fn snap_elevated_curves_2d(mesh: &mut Mesh, curves: &BTreeMap<i32, Curve2D>) {
     }
 }
 
+fn push_unique_plane_3d(planes: &mut Vec<([f64; 3], [f64; 3])>, po: [f64; 3], pn: [f64; 3], plane_tol: f64) {
+    for &(ep, en) in planes.iter() {
+        let cx = pn[1] * en[2] - pn[2] * en[1];
+        let cy = pn[2] * en[0] - pn[0] * en[2];
+        let cz = pn[0] * en[1] - pn[1] * en[0];
+        let cross_norm = (cx * cx + cy * cy + cz * cz).sqrt();
+        if cross_norm <= 1.0e-4 {
+            let d = ((po[0] - ep[0]) * en[0] + (po[1] - ep[1]) * en[1] + (po[2] - ep[2]) * en[2]).abs();
+            if d <= plane_tol {
+                return;
+            }
+        }
+    }
+    planes.push((po, pn));
+}
+
 /// Project elevated high-order (`Tet20`, `Hex32`) boundary edge/face interior nodes
 /// onto registered analytic [`SurfacePatch3D`] geometry (`m1`), preserving co-incident
-/// planar faces and using Scratchpad Jacobian backtracking to prevent element inversion.
+/// topological planar boundary/interface faces (`S1`) and using Gauss + corner Scratchpad
+/// Jacobian backtracking (`S2`) to prevent element inversion.
 fn snap_elevated_patches_3d(mesh: &mut Mesh, marker_patches: &BTreeMap<i32, SurfacePatch3D>) {
     let curved_patches: BTreeMap<i32, SurfacePatch3D> = marker_patches
         .iter()
@@ -1107,7 +1116,6 @@ fn snap_elevated_patches_3d(mesh: &mut Mesh, marker_patches: &BTreeMap<i32, Surf
     }
 
     let mut face_markers: BTreeMap<Vec<usize>, i32> = BTreeMap::new();
-    let mut planar_planes: BTreeMap<i32, ([f64; 3], [f64; 3])> = BTreeMap::new();
     let mut max_coord = 1.0_f64;
     for p in &mesh.points {
         for &c in &p.coords {
@@ -1125,8 +1133,53 @@ fn snap_elevated_patches_3d(mesh: &mut Mesh, marker_patches: &BTreeMap<i32, Surf
         };
         key.sort_unstable();
         face_markers.insert(key, marker);
+    }
 
-        if !curved_patches.contains_key(&marker) && !planar_planes.contains_key(&marker) {
+    let n_pts = mesh.points.len();
+    let mut point_cells: Vec<Vec<usize>> = vec![Vec::new(); n_pts];
+    let mut face_inc: BTreeMap<Vec<usize>, Vec<(usize, usize)>> = BTreeMap::new();
+    for (cid, cell) in mesh.cells.iter().enumerate() {
+        for &pid in &cell.points {
+            point_cells[pid].push(cid);
+        }
+        let nfc = if cell.kind.is_tri_or_tet() { 3 } else { 4 };
+        for f in 0..cell.kind.nface() {
+            let mut key: Vec<usize> = (0..nfc).map(|i| cell.points[cell.kind.face_node_id(f, i)]).collect();
+            key.sort_unstable();
+            face_inc.entry(key).or_default().push((cid, f));
+        }
+    }
+
+    let plane_tol = 1.0e-7 * max_coord;
+    let mut node_curved_markers: BTreeMap<usize, BTreeSet<i32>> = BTreeMap::new();
+    let mut node_planes: Vec<Vec<([f64; 3], [f64; 3])>> = vec![Vec::new(); n_pts];
+
+    for (key, owners) in &face_inc {
+        let is_bnd_or_iface = owners.len() == 1
+            || (owners.len() == 2
+                && (mesh.cells[owners[0].0].marker != mesh.cells[owners[1].0].marker
+                    || face_markers.contains_key(key)));
+        if !is_bnd_or_iface {
+            continue;
+        }
+        let marker = face_markers.get(key).copied().unwrap_or(0);
+        let (cid, f) = owners[0];
+        let cell = &mesh.cells[cid];
+        let nfc = if cell.kind.is_tri_or_tet() { 3 } else { 4 };
+        let fn_total = cell.kind.face_nnode();
+        if fn_total <= nfc {
+            continue;
+        }
+
+        if marker != 0 && curved_patches.contains_key(&marker) {
+            for m in nfc..fn_total {
+                let pid = cell.points[cell.kind.face_node_id(f, m)];
+                node_curved_markers.entry(pid).or_default().insert(marker);
+            }
+        } else {
+            let p0 = cell.points[cell.kind.face_node_id(f, 0)];
+            let p1 = cell.points[cell.kind.face_node_id(f, 1)];
+            let p2 = cell.points[cell.kind.face_node_id(f, 2)];
             let a = &mesh.points[p0].coords;
             let b = &mesh.points[p1].coords;
             let c = &mesh.points[p2].coords;
@@ -1139,51 +1192,21 @@ fn snap_elevated_patches_3d(mesh: &mut Mesh, marker_patches: &BTreeMap<i32, Surf
             ];
             let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             if nl > 1.0e-15 {
-                planar_planes.insert(marker, ([a[0], a[1], a[2]], [n[0] / nl, n[1] / nl, n[2] / nl]));
-            }
-        }
-    }
-
-    let mut point_cells: Vec<Vec<usize>> = vec![Vec::new(); mesh.points.len()];
-    let mut node_face_markers: BTreeMap<usize, BTreeSet<i32>> = BTreeMap::new();
-    for (cid, cell) in mesh.cells.iter().enumerate() {
-        for &pid in &cell.points {
-            point_cells[pid].push(cid);
-        }
-        let nfc = if cell.kind.is_tri_or_tet() { 3 } else { 4 };
-        let fn_total = cell.kind.face_nnode();
-        if fn_total <= nfc {
-            continue;
-        }
-        for f in 0..cell.kind.nface() {
-            let mut key: Vec<usize> = (0..nfc).map(|i| cell.points[cell.kind.face_node_id(f, i)]).collect();
-            key.sort_unstable();
-            if let Some(&marker) = face_markers.get(&key) {
-                for m in nfc..fn_total {
+                let po = [a[0], a[1], a[2]];
+                let pn = [n[0] / nl, n[1] / nl, n[2] / nl];
+                for m in 0..fn_total {
                     let pid = cell.points[cell.kind.face_node_id(f, m)];
-                    node_face_markers.entry(pid).or_default().insert(marker);
+                    push_unique_plane_3d(&mut node_planes[pid], po, pn, plane_tol);
                 }
             }
         }
     }
 
-    let plane_tol = 1.0e-7 * max_coord;
-    for (pid, markers) in node_face_markers {
-        let mut curved_m: Option<i32> = None;
-        let mut multi_curved = false;
-        for &m in &markers {
-            if curved_patches.contains_key(&m) {
-                if curved_m.is_some() {
-                    multi_curved = true;
-                    break;
-                }
-                curved_m = Some(m);
-            }
-        }
-        if multi_curved {
+    for (pid, curved_markers) in node_curved_markers {
+        if curved_markers.len() != 1 {
             continue;
         }
-        let Some(cm) = curved_m else {
+        let Some(&cm) = curved_markers.iter().next() else {
             continue;
         };
         let Some(patch) = curved_patches.get(&cm) else {
@@ -1198,16 +1221,9 @@ fn snap_elevated_patches_3d(mesh: &mut Mesh, marker_patches: &BTreeMap<i32, Surf
         if !target.iter().all(|c| c.is_finite()) {
             continue;
         }
-        let planes_ok = markers.iter().all(|&m| {
-            if m == cm {
-                return true;
-            }
-            if let Some(&(po, pn)) = planar_planes.get(&m) {
-                let d = ((target[0] - po[0]) * pn[0] + (target[1] - po[1]) * pn[1] + (target[2] - po[2]) * pn[2]).abs();
-                d <= plane_tol
-            } else {
-                true
-            }
+        let planes_ok = node_planes[pid].iter().all(|&(po, pn)| {
+            let d = ((target[0] - po[0]) * pn[0] + (target[1] - po[1]) * pn[1] + (target[2] - po[2]) * pn[2]).abs();
+            d <= plane_tol
         });
         if !planes_ok {
             continue;
@@ -1701,5 +1717,96 @@ mod tests {
         )
         .unwrap();
         qr3_tet_fast.check_all().unwrap();
+    }
+
+    #[test]
+    fn tet20_shared_cap_marker_snaps_both_caps_to_exact_cylinder() {
+        // S1 + S2 regression: both z = 0 and z = 1 caps share marker -9, and y = 0 is unmarked (0).
+        let (rmin, rmax, thickness) = (1.0_f64, 2.0_f64, 1.0_f64);
+        let (nr, na, nz) = (2usize, 4usize, 2usize);
+        let dr = (rmax - rmin) / (nr as f64);
+        let da = (0.5 * PI) / (na as f64);
+        let dz = thickness / (nz as f64);
+        let n_ring = 2 * (nr + 1) + 2 * (na - 1);
+
+        let mut b = Mesher::solid();
+        let mut layers: Vec<Vec<PointId>> = Vec::with_capacity(nz + 1);
+        for k in 0..=nz {
+            let z = (k as f64) * dz;
+            let mut ring = Vec::with_capacity(n_ring);
+            ring.push(b.add_point(0, rmin, 0.0, z));
+            for i in 1..=nr {
+                ring.push(b.add_point(0, rmin + (i as f64) * dr, 0.0, z));
+            }
+            for i in 1..=na {
+                let a = (i as f64) * da;
+                let (x, y) = if i == na {
+                    (0.0, rmax)
+                } else {
+                    (rmax * a.cos(), rmax * a.sin())
+                };
+                ring.push(b.add_point(0, x, y, z));
+            }
+            for i in 1..=nr {
+                ring.push(b.add_point(0, 0.0, rmin + ((nr - i) as f64) * dr, z));
+            }
+            for i in 1..na {
+                let a = ((na - i) as f64) * da;
+                ring.push(b.add_point(0, rmin * a.cos(), rmin * a.sin(), z));
+            }
+            layers.push(ring);
+        }
+        let mut bot = layers[0].clone();
+        bot.reverse();
+        b.add_facet(-9, &bot);
+        b.add_facet(-9, &layers[nz]); // same marker -9 on z = 1!
+        for k in 0..nz {
+            let lo = &layers[k];
+            let hi = &layers[k + 1];
+            for i in 0..n_ring {
+                let j = (i + 1) % n_ring;
+                let marker = if i < nr {
+                    0 // unmarked y = 0 planar wall
+                } else if i < nr + na {
+                    -6
+                } else if i < 2 * nr + na {
+                    -8
+                } else {
+                    -5
+                };
+                b.add_facet(marker, &[lo[i], lo[j], hi[j], hi[i]]);
+            }
+        }
+        let rmid = 0.5 * (rmin + rmax);
+        let amid = 0.25 * PI;
+        b.add_region(1, rmid * amid.cos(), rmid * amid.sin(), 0.5 * thickness, None);
+        b.add_cylinder_patch(-5, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], rmin);
+        b.add_cylinder_patch(-6, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0], rmax);
+
+        let mesh = b.generate(GeoKind::Tet20).unwrap();
+        mesh.check_all().unwrap();
+        let mut z0_in = 0usize;
+        let mut z1_in = 0usize;
+        for p in &mesh.points {
+            assert!(p.coords[1] >= -1.0e-11, "unmarked y=0 wall drifted: {}", p.coords[1]);
+            assert!(
+                p.coords[2] >= -1.0e-11 && p.coords[2] <= thickness + 1.0e-11,
+                "cap z drifted: {}",
+                p.coords[2]
+            );
+            if p.marker == -5 {
+                let r = (p.coords[0] * p.coords[0] + p.coords[1] * p.coords[1]).sqrt();
+                assert!((r - rmin).abs() < 1.0e-12, "Tet20 inner r={r}");
+                if p.coords[2].abs() < 1.0e-11 {
+                    z0_in += 1;
+                } else if (p.coords[2] - thickness).abs() < 1.0e-11 {
+                    z1_in += 1;
+                }
+            }
+        }
+        assert!(
+            z0_in > 0 && z1_in > 0,
+            "expected Tet20 inner rim nodes on both z=0 and z=1"
+        );
     }
 }
