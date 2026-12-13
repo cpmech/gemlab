@@ -7,7 +7,7 @@
 //! - [`Mesher::solid`] / [`Mesher::from_plc`] -> [`Mesher3d`]
 //! - [`Mesher::quarter_ring_2d`] (supports `Tri*` and `Qua*` with exact circular curving)
 //! - [`Mesher::quarter_ring_3d`] (9-arg signature with `nz`; supports `Tet*` and `Hex*`)
-//! - [`Mesh::smooth`] and [`Mesh::improve_tets`]
+//! - [`Mesh::quality_report`], [`Mesh::smooth`], [`Mesh::smooth_mesh`], [`Mesh::improve_tets`], and [`Mesh::improve_tetrahedra`]
 //!
 //! Respects the crate-boundary import firewall (`D4`): imports ONLY
 //! `meshcraft::gemlab::*` and top-level `meshcraft::{Mesh, Cell, Kind, Node, Error, ErrorCode}`.
@@ -116,7 +116,7 @@ pub enum SmoothPreset {
 }
 
 impl SmoothPreset {
-    fn to_mc(self) -> McSmoothPreset {
+    pub(super) fn to_mc(self) -> McSmoothPreset {
         match self {
             Self::None => McSmoothPreset::None,
             Self::Fast => McSmoothPreset::Fast,
@@ -141,7 +141,7 @@ pub enum MesherEffort {
 }
 
 impl MesherEffort {
-    fn to_mc(self) -> Effort {
+    pub(super) fn to_mc(self) -> Effort {
         match self {
             Self::Fast => Effort::Fast,
             Self::Standard => Effort::Standard,
@@ -1246,25 +1246,6 @@ fn snap_elevated_patches_3d(mesh: &mut Mesh, marker_patches: &BTreeMap<i32, Surf
             mesh.points[pid].coords[1] = orig[1];
             mesh.points[pid].coords[2] = orig[2];
         }
-    }
-}
-
-impl Mesh {
-    /// Applies boundary-preserving, fixed-topology FEA mesh smoothing (`meshcraft::gemlab`).
-    pub fn smooth(&self, preset: SmoothPreset) -> Result<Mesh, StrError> {
-        let mc = self.to_meshcraft()?;
-        let smoothed = mc_gemlab::smooth_mesh(&mc, preset.to_mc(), None).map_err(|e| map_meshcraft_err(&e))?;
-        Mesh::from_meshcraft(smoothed, self.ndim)
-    }
-
-    /// Applies boundary-preserving 3D tetrahedral topological improvement (`meshcraft::gemlab`).
-    pub fn improve_tets(&self, effort: MesherEffort) -> Result<Mesh, StrError> {
-        if self.ndim != 3 {
-            return Err("improve_tets requires a 3D mesh");
-        }
-        let mc = self.to_meshcraft()?;
-        let improved = mc_gemlab::improve_tets(&mc, effort.to_mc(), None).map_err(|e| map_meshcraft_err(&e))?;
-        Mesh::from_meshcraft(improved, 3)
     }
 }
 

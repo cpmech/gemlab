@@ -178,6 +178,8 @@ fn main() -> Result<(), StrError> {
 
     let mesh = mesher.generate(GeoKind::Tri6)?;
     mesh.check_all()?;
+    let report = mesh.quality_report()?;
+    assert!(report.passed_gate);
     assert!(mesh.cells.iter().all(|c| c.kind == GeoKind::Tri6));
     Ok(())
 }

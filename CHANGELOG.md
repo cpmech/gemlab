@@ -5,6 +5,25 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.1.0] - 2026-12-13
+
+### Added
+
+- Post-meshing geometric quality diagnostics and in-place improvement methods in
+  `src/mesh/improve_meshcraft.rs`:
+  - `MeshQualityReport` (re-exported in `gemlab::mesh` and `gemlab::prelude`)
+  - `Mesh::quality_report(&self) -> Result<MeshQualityReport, StrError>`
+  - `Mesh::smooth_mesh(&mut self, preset, passes)` and `Mesh::smooth_mesh_with_backend`
+  - `Mesh::improve_tetrahedra(&mut self, effort)` and `Mesh::improve_tetrahedra_with_backend`
+- Works seamlessly on any `Mesh` produced by `Mesher`, `Structured`, `Blocks2d`, `Blocks3d`, or
+  loaded from `.msh` files while preserving the existing `Mesh::smooth` and `Mesh::improve_tets`
+  copying APIs.
+
+### Changed
+
+- Updated `meshcraft` dependency to `0.2.1` (migrated internally to `algebra_linear 5.0`'s
+  pure-Rust iterative sparse solver).
+
 ## [6.0.0] - 2026-12-12
 
 ### Added
