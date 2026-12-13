@@ -24,6 +24,7 @@ pub(crate) fn map_meshcraft_err(err: &McError) -> StrError {
         McErrorCode::BoundaryRecoveryFailed => "meshcraft: boundary recovery failed",
         McErrorCode::QualityFloorNotMet => "meshcraft: generated mesh did not meet quality floor",
         McErrorCode::InvertedJacobian => "meshcraft: element Jacobian is zero or negative",
+        McErrorCode::CurvingInversion => "meshcraft: high-order boundary curving inverted an element",
         McErrorCode::UnsupportedTopology => "meshcraft: topology is not supported by requested strategy",
         McErrorCode::UnknownBackendId => "meshcraft: unknown backend_id",
         McErrorCode::Canceled => "meshcraft: mesh generation was canceled",
@@ -84,6 +85,9 @@ impl Mesh {
 
         let mut points = Vec::with_capacity(npoint);
         for (id, p) in src.points.into_iter().enumerate() {
+            if ndim == 2 && p[2].abs() > 1.0e-12 {
+                return Err("cannot convert 3D meshcraft point with nonzero z coordinate into a 2D mesh");
+            }
             let marker = src.point_markers.get(id).copied().unwrap_or(0);
             let coords = if ndim == 2 {
                 vec![p[0], p[1]]
@@ -154,7 +158,10 @@ impl Mesh {
         let mut points: Vec<McNode> = Vec::with_capacity(self.points.len());
         let mut point_markers: Vec<i32> = Vec::with_capacity(self.points.len());
         let mut any_pm = false;
-        for p in &self.points {
+        for (i, p) in self.points.iter().enumerate() {
+            if p.id != i {
+                return Err("point IDs must be sequential (0..npoint) to convert to meshcraft");
+            }
             if p.coords.len() < self.ndim {
                 return Err("point coordinate vector is shorter than ndim");
             }
@@ -349,7 +356,30 @@ mod tests {
         );
         assert_eq!(
             Mesh::from_meshcraft(mc3, 2).err(),
+            Some("cannot convert 3D meshcraft point with nonzero z coordinate into a 2D mesh")
+        );
+        let mc3_z0 = McMesh::new(
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.5, 0.5, 0.0]],
+            vec![McCell::tet4([0, 1, 2, 3])],
+        );
+        assert_eq!(
+            Mesh::from_meshcraft(mc3_z0, 2).err(),
             Some("cannot place a 3D cell into a 2D mesh")
+        );
+        let bad_ids = Mesh {
+            ndim: 2,
+            points: vec![Point {
+                id: 7,
+                marker: 0,
+                coords: vec![0.0, 0.0],
+            }],
+            cells: Vec::new(),
+            marked_edges: Vec::new(),
+            marked_faces: Vec::new(),
+        };
+        assert_eq!(
+            bad_ids.to_meshcraft().err(),
+            Some("point IDs must be sequential (0..npoint) to convert to meshcraft")
         );
         assert!(kind_to_meshcraft(GeoKind::Lin2).is_err());
 
@@ -363,6 +393,7 @@ mod tests {
             McErrorCode::BoundaryRecoveryFailed,
             McErrorCode::QualityFloorNotMet,
             McErrorCode::InvertedJacobian,
+            McErrorCode::CurvingInversion,
             McErrorCode::UnsupportedTopology,
             McErrorCode::UnknownBackendId,
             McErrorCode::Canceled,

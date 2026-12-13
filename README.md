@@ -14,6 +14,7 @@
   - [Debian/Ubuntu Linux](#debianubuntu-linux)
 - [Examples](#examples)
   - [MSH file format](#msh-file-format)
+  - [Unstructured mesh generation](#unstructured-mesh-generation)
   - [Numerical integration](#numerical-integration)
   - [Drawing](#drawing)
 - [Comparing figures](#comparing-figures)
@@ -41,7 +42,7 @@ This crate contains structures and functions for geometry computations, mesh gen
 
 ## Installation
 
-This crate builds with no external numerical library: `russell_lab` 4 ships pure-Rust BLAS/LAPACK kernels, so a plain `cargo build` works on a machine with no numerical library at all. The tests and examples that draw figures write SVG through `figsvg`, so they need nothing beyond the Rust toolchain.
+This crate builds with no external numerical library: `russell_lab` 5.8 and `meshcraft` 0.2 ship 100% pure-Rust BLAS/LAPACK and meshing kernels, so a plain `cargo build` works on a machine with no numerical library or C/C++ compiler at all. The tests and examples that draw figures write SVG through `figsvg`, so they need nothing beyond the Rust toolchain.
 
 The following optional (Rust) features are available:
 
@@ -151,6 +152,35 @@ The MSH file format contains three mandatory sections and two optional sections.
 # marker p1 p2 p3 {p4}
 -8 3 2 7 6
 -9 8 10 9 11
+```
+
+### Unstructured mesh generation
+
+Pure-Rust 2D and 3D unstructured mesh generation (`Tri*`, `Qua*`, `Tet*`, `Hex*`) is provided by `Mesher` (backed by `meshcraft`):
+
+```rust
+use gemlab::mesh::Mesher;
+use gemlab::shapes::GeoKind;
+use gemlab::StrError;
+
+fn main() -> Result<(), StrError> {
+    let mut mesher = Mesher::planar();
+    let p0 = mesher.add_point(-1, 0.0, 0.0);
+    let p1 = mesher.add_point(-2, 2.0, 0.0);
+    let p2 = mesher.add_point(-3, 2.0, 1.0);
+    let p3 = mesher.add_point(-4, 0.0, 1.0);
+    mesher
+        .add_segment(-10, p0, p1)
+        .add_segment(-20, p1, p2)
+        .add_segment(-30, p2, p3)
+        .add_segment(-40, p3, p0)
+        .add_region(1, 1.0, 0.5, Some(0.25));
+
+    let mesh = mesher.generate(GeoKind::Tri6)?;
+    mesh.check_all()?;
+    assert!(mesh.cells.iter().all(|c| c.kind == GeoKind::Tri6));
+    Ok(())
+}
 ```
 
 ### Numerical integration

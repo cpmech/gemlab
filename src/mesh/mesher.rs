@@ -16,14 +16,14 @@ use super::convert_meshcraft::map_meshcraft_err;
 use super::{CellMarker, Features, Mesh, PointId, PointMarker};
 use crate::StrError;
 use crate::graph::GraphUnd;
-use crate::shapes::{GeoClass, GeoKind};
+use crate::shapes::{GeoClass, GeoKind, Scratchpad};
 use meshcraft::gemlab::{
     self as mc_gemlab, Curve2D, Effort, ElementTarget2D, ElementTarget3D, HexStrategy as McHexStrategy, PlcInput3D,
-    PslgInput2D, QuadStrategy as McQuadStrategy, Request2D, Request3D, SmoothPreset as McSmoothPreset, SurfacePatch3D,
-    SweepAxis3D,
+    PointSizingSource, PslgInput2D, QuadStrategy as McQuadStrategy, Request2D, Request3D, SegmentSizingSource,
+    SmoothPreset as McSmoothPreset, SurfacePatch3D, SweepAxis3D,
 };
 use russell_lab::math::PI;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const MARKER_A: i32 = -1;
 const MARKER_B: i32 = -2;
@@ -244,6 +244,27 @@ impl Mesher2d {
         self
     }
 
+    /// Add a local point sizing source with target edge length `h` within `radius` around `(x, y)`.
+    pub fn set_point_sizing(&mut self, x: f64, y: f64, h: f64, radius: f64) -> &mut Self {
+        self.req.sizing.point_sources.push(PointSizingSource {
+            coords: [x, y, 0.0],
+            h,
+            radius,
+        });
+        self
+    }
+
+    /// Add a local segment sizing source with target edge length `h` within `radius` of `[a, b]`.
+    pub fn set_segment_sizing(&mut self, a: [f64; 2], b: [f64; 2], h: f64, radius: f64) -> &mut Self {
+        self.req.sizing.segment_sources.push(SegmentSizingSource {
+            a: [a[0], a[1], 0.0],
+            b: [b[0], b[1], 0.0],
+            h,
+            radius,
+        });
+        self
+    }
+
     /// Assign per-marker `max_area` caps onto existing region seeds (convenience helper
     /// for 2D super-cell PSLGs created via [`Mesher::from_pslg`]).
     pub fn set_max_areas(&mut self, max_areas: &HashMap<CellMarker, f64>) -> &mut Self {
@@ -308,6 +329,7 @@ impl Mesher2d {
 
         if needs_upgrade {
             mesh = mesh.convert_2d(target)?;
+            snap_elevated_curves_2d(&mut mesh, &self.input.curves);
         }
         if self.renumber {
             GraphUnd::renumber_mesh(&mut mesh, false)?;
@@ -317,7 +339,7 @@ impl Mesher2d {
 }
 
 /// Fluent builder for 3D unstructured FEA meshes (`Tet4`, `Tet10`, `Tet20`,
-/// `Hex8`, `Hex20`, `Hex27`, `Hex32`).
+/// `Hex8`, `Hex20`, `Hex32`).
 #[derive(Clone, Debug)]
 pub struct Mesher3d {
     input: PlcInput3D,
@@ -414,6 +436,25 @@ impl Mesher3d {
         self
     }
 
+    /// Add a local 3D point sizing source with target edge length `h` within `radius`.
+    pub fn set_point_sizing(&mut self, x: f64, y: f64, z: f64, h: f64, radius: f64) -> &mut Self {
+        self.req.sizing.point_sources.push(PointSizingSource {
+            coords: [x, y, z],
+            h,
+            radius,
+        });
+        self
+    }
+
+    /// Add a local 3D segment sizing source with target edge length `h` within `radius` of `[a, b]`.
+    pub fn set_segment_sizing(&mut self, a: [f64; 3], b: [f64; 3], h: f64, radius: f64) -> &mut Self {
+        self.req
+            .sizing
+            .segment_sources
+            .push(SegmentSizingSource { a, b, h, radius });
+        self
+    }
+
     /// Assign per-marker `max_volume` caps onto existing region seeds.
     pub fn set_max_volumes(&mut self, max_volumes: &HashMap<CellMarker, f64>) -> &mut Self {
         for r in &mut self.input.regions {
@@ -456,7 +497,7 @@ impl Mesher3d {
 
     /// Generate the 3D FEA mesh of element shape `target`.
     ///
-    /// Higher-order shapes (`Tet20`, `Hex27`, `Hex32`) are always elevated from a
+    /// Higher-order shapes (`Tet20`, `Hex32`) are always elevated from a
     /// curved quadratic `meshcraft` mesh (`Tet10` or `Hex20`) so curved boundary
     /// surfaces and `marked_faces`/`marked_edges` are faithfully preserved (`C2`).
     pub fn generate(&self, target: GeoKind) -> Result<Mesh, StrError> {
@@ -477,6 +518,7 @@ impl Mesher3d {
 
         if needs_upgrade {
             mesh = mesh.convert_3d(target)?;
+            snap_elevated_patches_3d(&mut mesh, &self.input.marker_patches);
         }
         if self.renumber {
             GraphUnd::renumber_mesh(&mut mesh, false)?;
@@ -649,18 +691,12 @@ impl Mesher {
             builder.set_target_edge_length(h);
         }
         builder.set_renumber(renumber);
-        let mut mesh = builder.generate(target)?;
-
-        // Snap higher-order (cubic/quartic) radial edge points onto exact circles after convert_2d.
-        if target.edge_nnode() > 3 {
-            snap_quarter_ring_circles(&mut mesh, rmin, rmax);
-        }
-        Ok(mesh)
+        builder.generate(target)
     }
 
     /// Generates a 3D quarter-ring solid mesh (`rmin <= r <= rmax`, `0 <= z <= thickness`,
     /// first quadrant) supporting both tetrahedral (`Tet4`, `Tet10`, `Tet20`) and
-    /// hexahedral (`Hex8`, `Hex20`, `Hex27`, `Hex32`) element shapes (`C5`: 9-arg signature).
+    /// hexahedral (`Hex8`, `Hex20`, `Hex32`) element shapes (`C5`: 9-arg signature).
     ///
     /// Preserves the classic `gemlab` quarter-ring marker convention:
     /// - Corners: `A = -1`, `B = -2`, `C = -3`, `D = -4`
@@ -759,7 +795,24 @@ impl Mesher {
             assign_quarter_ring_3d_corner_markers(&mut mesh, rmin, rmax, thickness);
             if target == GeoKind::Hex32 {
                 mesh = mesh.convert_3d(target)?;
-                snap_quarter_ring_circles(&mut mesh, rmin, rmax);
+                let mut patches = BTreeMap::new();
+                patches.insert(
+                    MARKER_INNER,
+                    SurfacePatch3D::Cylinder {
+                        axis_point: [0.0, 0.0, 0.0],
+                        axis: [0.0, 0.0, 1.0],
+                        radius: rmin,
+                    },
+                );
+                patches.insert(
+                    MARKER_OUTER,
+                    SurfacePatch3D::Cylinder {
+                        axis_point: [0.0, 0.0, 0.0],
+                        axis: [0.0, 0.0, 1.0],
+                        radius: rmax,
+                    },
+                );
+                snap_elevated_patches_3d(&mut mesh, &patches);
             }
             if renumber {
                 GraphUnd::renumber_mesh(&mut mesh, false)?;
@@ -944,23 +997,238 @@ fn assign_quarter_ring_3d_corner_markers(mesh: &mut Mesh, rmin: f64, rmax: f64, 
     }
 }
 
-fn snap_quarter_ring_circles(mesh: &mut Mesh, rmin: f64, rmax: f64) {
-    const TOL: f64 = 1.0e-15;
-    for p in &mut mesh.points {
-        let target_r = if p.marker == MARKER_INNER {
-            Some(rmin)
-        } else if p.marker == MARKER_OUTER {
-            Some(rmax)
+fn cell_jacobians_positive(mesh: &Mesh, cid: usize) -> bool {
+    let cell = &mesh.cells[cid];
+    let Ok(mut pad) = Scratchpad::new(mesh.ndim, cell.kind) else {
+        return false;
+    };
+    mesh.set_pad(&mut pad, &cell.points);
+    let center: &[f64] = if cell.kind.is_tri_or_tet() {
+        if mesh.ndim == 2 {
+            &[1.0 / 3.0, 1.0 / 3.0]
         } else {
-            None
+            &[0.25, 0.25, 0.25]
+        }
+    } else if mesh.ndim == 2 {
+        &[0.0, 0.0]
+    } else {
+        &[0.0, 0.0, 0.0]
+    };
+    if pad.calc_jacobian(center).is_ok_and(|j| j > 0.0) {
+        let nc = match cell.kind.class() {
+            GeoClass::Tri => 3,
+            GeoClass::Qua => 4,
+            GeoClass::Tet => 4,
+            GeoClass::Hex => 8,
+            GeoClass::Lin => 2,
         };
-        if let Some(tr) = target_r {
-            let d = (p.coords[0] * p.coords[0] + p.coords[1] * p.coords[1]).sqrt();
-            if d > 0.0 && (tr - d).abs() > TOL {
-                let s = tr / d;
-                p.coords[0] *= s;
-                p.coords[1] *= s;
+        (0..nc).all(|m| pad.calc_jacobian(cell.kind.reference_coords(m)).is_ok_and(|j| j > 0.0))
+    } else {
+        false
+    }
+}
+
+/// Project elevated high-order (`Tri10`, `Tri15`, `Qua9`, `Qua12`, `Qua16`, `Qua17`)
+/// boundary edge-interior nodes onto registered analytic [`Curve2D`] geometry (`m1`),
+/// using Scratchpad Jacobian backtracking to guarantee strictly positive Jacobians.
+fn snap_elevated_curves_2d(mesh: &mut Mesh, curves: &BTreeMap<i32, Curve2D>) {
+    if curves.is_empty() || mesh.marked_edges.is_empty() {
+        return;
+    }
+    let mut edge_curve: BTreeMap<(usize, usize), Curve2D> = BTreeMap::new();
+    for &(marker, a, b) in &mesh.marked_edges {
+        if let Some(&curve) = curves.get(&marker) {
+            if !matches!(curve, Curve2D::Line { .. }) {
+                edge_curve.insert((a.min(b), a.max(b)), curve);
             }
+        }
+    }
+    if edge_curve.is_empty() {
+        return;
+    }
+
+    let mut point_cells: Vec<Vec<usize>> = vec![Vec::new(); mesh.points.len()];
+    let mut targets: BTreeMap<usize, [f64; 2]> = BTreeMap::new();
+    for (cid, cell) in mesh.cells.iter().enumerate() {
+        for &pid in &cell.points {
+            point_cells[pid].push(cid);
+        }
+        let en = cell.kind.edge_nnode();
+        if en <= 2 {
+            continue;
+        }
+        for e in 0..cell.kind.nedge() {
+            let a = cell.points[cell.kind.edge_node_id(e, 0)];
+            let b = cell.points[cell.kind.edge_node_id(e, 1)];
+            if let Some(curve) = edge_curve.get(&(a.min(b), a.max(b))) {
+                for m in 2..en {
+                    let pid = cell.points[cell.kind.edge_node_id(e, m)];
+                    let orig = [mesh.points[pid].coords[0], mesh.points[pid].coords[1]];
+                    let q = curve.project(orig);
+                    if q[0].is_finite() && q[1].is_finite() {
+                        targets.entry(pid).or_insert(q);
+                    }
+                }
+            }
+        }
+    }
+
+    for (pid, target) in targets {
+        let orig = [mesh.points[pid].coords[0], mesh.points[pid].coords[1]];
+        let mut alpha = 1.0_f64;
+        let mut accepted = false;
+        for _ in 0..8 {
+            mesh.points[pid].coords[0] = orig[0] + alpha * (target[0] - orig[0]);
+            mesh.points[pid].coords[1] = orig[1] + alpha * (target[1] - orig[1]);
+            if point_cells[pid].iter().all(|&cid| cell_jacobians_positive(mesh, cid)) {
+                accepted = true;
+                break;
+            }
+            alpha *= 0.5;
+        }
+        if !accepted {
+            mesh.points[pid].coords[0] = orig[0];
+            mesh.points[pid].coords[1] = orig[1];
+        }
+    }
+}
+
+/// Project elevated high-order (`Tet20`, `Hex32`) boundary edge/face interior nodes
+/// onto registered analytic [`SurfacePatch3D`] geometry (`m1`), preserving co-incident
+/// planar faces and using Scratchpad Jacobian backtracking to prevent element inversion.
+fn snap_elevated_patches_3d(mesh: &mut Mesh, marker_patches: &BTreeMap<i32, SurfacePatch3D>) {
+    let curved_patches: BTreeMap<i32, SurfacePatch3D> = marker_patches
+        .iter()
+        .filter(|&(_, p)| !matches!(p, SurfacePatch3D::Plane { .. }))
+        .map(|(&m, &p)| (m, p))
+        .collect();
+    if curved_patches.is_empty() || mesh.marked_faces.is_empty() {
+        return;
+    }
+
+    let mut face_markers: BTreeMap<Vec<usize>, i32> = BTreeMap::new();
+    let mut planar_planes: BTreeMap<i32, ([f64; 3], [f64; 3])> = BTreeMap::new();
+    let mut max_coord = 1.0_f64;
+    for p in &mesh.points {
+        for &c in &p.coords {
+            max_coord = max_coord.max(c.abs());
+        }
+    }
+    for &(marker, p0, p1, p2, p3) in &mesh.marked_faces {
+        if marker == 0 {
+            continue;
+        }
+        let mut key = if p3 == usize::MAX {
+            vec![p0, p1, p2]
+        } else {
+            vec![p0, p1, p2, p3]
+        };
+        key.sort_unstable();
+        face_markers.insert(key, marker);
+
+        if !curved_patches.contains_key(&marker) && !planar_planes.contains_key(&marker) {
+            let a = &mesh.points[p0].coords;
+            let b = &mesh.points[p1].coords;
+            let c = &mesh.points[p2].coords;
+            let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            let n = [
+                e1[1] * e2[2] - e1[2] * e2[1],
+                e1[2] * e2[0] - e1[0] * e2[2],
+                e1[0] * e2[1] - e1[1] * e2[0],
+            ];
+            let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            if nl > 1.0e-15 {
+                planar_planes.insert(marker, ([a[0], a[1], a[2]], [n[0] / nl, n[1] / nl, n[2] / nl]));
+            }
+        }
+    }
+
+    let mut point_cells: Vec<Vec<usize>> = vec![Vec::new(); mesh.points.len()];
+    let mut node_face_markers: BTreeMap<usize, BTreeSet<i32>> = BTreeMap::new();
+    for (cid, cell) in mesh.cells.iter().enumerate() {
+        for &pid in &cell.points {
+            point_cells[pid].push(cid);
+        }
+        let nfc = if cell.kind.is_tri_or_tet() { 3 } else { 4 };
+        let fn_total = cell.kind.face_nnode();
+        if fn_total <= nfc {
+            continue;
+        }
+        for f in 0..cell.kind.nface() {
+            let mut key: Vec<usize> = (0..nfc).map(|i| cell.points[cell.kind.face_node_id(f, i)]).collect();
+            key.sort_unstable();
+            if let Some(&marker) = face_markers.get(&key) {
+                for m in nfc..fn_total {
+                    let pid = cell.points[cell.kind.face_node_id(f, m)];
+                    node_face_markers.entry(pid).or_default().insert(marker);
+                }
+            }
+        }
+    }
+
+    let plane_tol = 1.0e-7 * max_coord;
+    for (pid, markers) in node_face_markers {
+        let mut curved_m: Option<i32> = None;
+        let mut multi_curved = false;
+        for &m in &markers {
+            if curved_patches.contains_key(&m) {
+                if curved_m.is_some() {
+                    multi_curved = true;
+                    break;
+                }
+                curved_m = Some(m);
+            }
+        }
+        if multi_curved {
+            continue;
+        }
+        let Some(cm) = curved_m else {
+            continue;
+        };
+        let Some(patch) = curved_patches.get(&cm) else {
+            continue;
+        };
+        let orig = [
+            mesh.points[pid].coords[0],
+            mesh.points[pid].coords[1],
+            mesh.points[pid].coords[2],
+        ];
+        let target = patch.project(orig);
+        if !target.iter().all(|c| c.is_finite()) {
+            continue;
+        }
+        let planes_ok = markers.iter().all(|&m| {
+            if m == cm {
+                return true;
+            }
+            if let Some(&(po, pn)) = planar_planes.get(&m) {
+                let d = ((target[0] - po[0]) * pn[0] + (target[1] - po[1]) * pn[1] + (target[2] - po[2]) * pn[2]).abs();
+                d <= plane_tol
+            } else {
+                true
+            }
+        });
+        if !planes_ok {
+            continue;
+        }
+
+        let mut alpha = 1.0_f64;
+        let mut accepted = false;
+        for _ in 0..8 {
+            mesh.points[pid].coords[0] = orig[0] + alpha * (target[0] - orig[0]);
+            mesh.points[pid].coords[1] = orig[1] + alpha * (target[1] - orig[1]);
+            mesh.points[pid].coords[2] = orig[2] + alpha * (target[2] - orig[2]);
+            if point_cells[pid].iter().all(|&cid| cell_jacobians_positive(mesh, cid)) {
+                accepted = true;
+                break;
+            }
+            alpha *= 0.5;
+        }
+        if !accepted {
+            mesh.points[pid].coords[0] = orig[0];
+            mesh.points[pid].coords[1] = orig[1];
+            mesh.points[pid].coords[2] = orig[2];
         }
     }
 }
@@ -1180,6 +1448,258 @@ mod tests {
             assert!(mesh.points.iter().any(|p| p.marker == MARKER_B));
             assert!(mesh.points.iter().any(|p| p.marker == MARKER_C));
             assert!(mesh.points.iter().any(|p| p.marker == MARKER_D));
+            // Verify machine-precision cylindrical boundary geometry on all 3D shapes
+            // including elevated cubic Tet20 and Hex32 (`m1`).
+            let mut max_in = 0.0_f64;
+            let mut max_out = 0.0_f64;
+            for p in &mesh.points {
+                let r = (p.coords[0] * p.coords[0] + p.coords[1] * p.coords[1]).sqrt();
+                if p.marker == MARKER_INNER {
+                    max_in = max_in.max((r - 1.0).abs());
+                } else if p.marker == MARKER_OUTER {
+                    max_out = max_out.max((r - 2.0).abs());
+                }
+            }
+            assert!(max_in < 1.0e-12, "{kind:?} inner max_err={max_in:.3e}");
+            assert!(max_out < 1.0e-12, "{kind:?} outer max_err={max_out:.3e}");
         }
+    }
+
+    #[test]
+    fn mesher_builders_setters_and_error_paths_are_covered() {
+        // Exercise all enum converters directly.
+        for qs in [
+            QuadStrategy::Auto,
+            QuadStrategy::IndirectBlossom,
+            QuadStrategy::AdvancingFront,
+            QuadStrategy::Quadtree,
+            QuadStrategy::Bipartite,
+            QuadStrategy::FrontalDirect,
+        ] {
+            let _ = qs.to_mc();
+        }
+        for hs in [
+            HexStrategy::Auto,
+            HexStrategy::StructuredBox,
+            HexStrategy::Swept2p5D,
+            HexStrategy::Tubular,
+            HexStrategy::OctreeGrid,
+        ] {
+            let _ = hs.to_mc();
+        }
+        for sp in [
+            SmoothPreset::None,
+            SmoothPreset::Fast,
+            SmoothPreset::Standard,
+            SmoothPreset::HighQuality,
+            SmoothPreset::Untangle,
+        ] {
+            let _ = sp.to_mc();
+        }
+        for ef in [MesherEffort::Fast, MesherEffort::Standard, MesherEffort::HighQuality] {
+            let _ = ef.to_mc();
+        }
+
+        // 2D builder setters: hole, ellipse arc, point/segment sizing, quad strategy, error kind.
+        let mut m2 = Mesher::planar();
+        let a0 = m2.add_point(-1, 0.0, 0.0);
+        let a1 = m2.add_point(-2, 4.0, 0.0);
+        let a2 = m2.add_point(-3, 4.0, 4.0);
+        let a3 = m2.add_point(-4, 0.0, 4.0);
+        let h0 = m2.add_point(0, 1.5, 1.5);
+        let h1 = m2.add_point(0, 2.5, 1.5);
+        let h2 = m2.add_point(0, 2.5, 2.5);
+        let h3 = m2.add_point(0, 1.5, 2.5);
+        m2.add_segment(-10, a0, a1)
+            .add_segment(-20, a1, a2)
+            .add_segment(-30, a2, a3)
+            .add_segment(-40, a3, a0)
+            .add_segment(-50, h0, h1)
+            .add_segment(-50, h1, h2)
+            .add_segment(-50, h2, h3)
+            .add_segment(-50, h3, h0)
+            .add_region(1, 0.5, 0.5, None)
+            .add_hole(2.0, 2.0)
+            .set_max_area(0.5)
+            .set_target_edge_length(0.8)
+            .set_point_sizing(0.0, 0.0, 0.4, 0.5)
+            .set_segment_sizing([0.0, 0.0], [4.0, 0.0], 0.5, 0.3)
+            .set_quad_strategy(QuadStrategy::IndirectBlossom)
+            .set_smooth(SmoothPreset::Fast)
+            .set_effort(MesherEffort::Fast);
+        assert_eq!(
+            m2.generate(GeoKind::Tet4).err(),
+            Some("target GeoKind must be a 2D Tri or Qua shape")
+        );
+        let holed_qua = m2.generate(GeoKind::Qua4).unwrap();
+        holed_qua.check_all().unwrap();
+        assert_eq!(
+            holed_qua.improve_tets(MesherEffort::Fast).err(),
+            Some("improve_tets requires a 3D mesh")
+        );
+        let sm = holed_qua.smooth(SmoothPreset::Standard).unwrap();
+        sm.check_all().unwrap();
+
+        // Exercise add_ellipse_arc on an elliptical quarter-domain with Tri10 elevation.
+        let mut ell = Mesher::planar();
+        let rx = 2.0;
+        let ry = 1.0;
+        let o = ell.add_point(-1, 0.0, 0.0);
+        let mut arc_pts = Vec::new();
+        let n_seg = 6usize;
+        for i in 0..=n_seg {
+            let th = (0.5 * PI) * (i as f64) / (n_seg as f64);
+            arc_pts.push(ell.add_point(0, rx * th.cos(), ry * th.sin()));
+        }
+        ell.add_segment(-2, o, arc_pts[0]);
+        for i in 0..n_seg {
+            ell.add_segment(-10, arc_pts[i], arc_pts[i + 1]);
+        }
+        ell.add_segment(-3, arc_pts[n_seg], o);
+        ell.add_region(1, 0.5, 0.3, None);
+        ell.add_ellipse_arc(-10, 0.0, 0.0, rx, ry, 0.0);
+        ell.set_target_edge_length(0.4);
+        let ell_tri10 = ell.generate(GeoKind::Tri10).unwrap();
+        ell_tri10.check_all().unwrap();
+        for p in &ell_tri10.points {
+            if p.marker == -10 {
+                let val = (p.coords[0] / rx).powi(2) + (p.coords[1] / ry).powi(2);
+                assert!((val - 1.0).abs() < 1.0e-10, "Tri10 ellipse boundary error: val={val}");
+            }
+        }
+
+        // 3D builder setters: marked_edge, hole, sphere patch, max_volume, max_volumes,
+        // min_angle, gradation, smooth, effort, backend_id, renumber, point/segment sizing.
+        let mut m3 = Mesher::solid();
+        for z in [0.0, 1.0] {
+            for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+                m3.add_point(0, x, y, z);
+            }
+        }
+        m3.add_facet(-1, &[0, 3, 2, 1]);
+        m3.add_facet(-2, &[4, 5, 6, 7]);
+        m3.add_facet(-3, &[0, 1, 5, 4]);
+        m3.add_facet(-4, &[1, 2, 6, 5]);
+        m3.add_facet(-5, &[2, 3, 7, 6]);
+        m3.add_facet(-6, &[3, 0, 4, 7]);
+        m3.add_marked_edge(-100, 0, 1)
+            .add_region(1, 0.5, 0.5, 0.5, None)
+            .set_max_volume(0.2)
+            .set_min_angle(10.0)
+            .set_gradation(0.35)
+            .set_point_sizing(0.5, 0.5, 0.5, 0.4, 0.2)
+            .set_segment_sizing([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 0.4, 0.1)
+            .set_smooth(SmoothPreset::Fast)
+            .set_effort(MesherEffort::Fast)
+            .set_renumber(true);
+        let mut mv_map = HashMap::new();
+        mv_map.insert(1, 0.2);
+        m3.set_max_volumes(&mv_map);
+        assert_eq!(
+            m3.generate(GeoKind::Tri3).err(),
+            Some("target GeoKind must be a 3D Tet or Hex shape")
+        );
+        let tet4 = m3.generate(GeoKind::Tet4).unwrap();
+        tet4.check_all().unwrap();
+        let tet4_sm = tet4.smooth(SmoothPreset::Fast).unwrap();
+        tet4_sm.check_all().unwrap();
+        let tet4_imp = tet4.improve_tets(MesherEffort::Fast).unwrap();
+        tet4_imp.check_all().unwrap();
+
+        let mut bad3 = m3.clone();
+        bad3.set_backend_id("unknown_3d_backend");
+        assert_eq!(
+            bad3.generate(GeoKind::Tet4).err(),
+            Some("meshcraft: unknown backend_id")
+        );
+
+        // Exercise add_sphere_patch & add_hole setters on a builder.
+        let mut sph = Mesher::solid();
+        sph.add_sphere_patch(-1, [0.0, 0.0, 0.0], 1.0);
+        sph.add_hole(0.0, 0.0, 0.0);
+        assert_eq!(sph.input.holes.len(), 1);
+        assert!(sph.input.marker_patches.contains_key(&-1));
+
+        // Error branches on from_pslg, from_plc, quarter_ring_2d, quarter_ring_3d.
+        assert_eq!(
+            Mesher::from_pslg(&Samples::one_hex8()).err(),
+            Some("the PSLG mesh must be 2D")
+        );
+        let tiny2 = Mesh {
+            ndim: 2,
+            points: vec![Point {
+                id: 0,
+                marker: 0,
+                coords: vec![0.0, 0.0],
+            }],
+            cells: Vec::new(),
+            marked_edges: Vec::new(),
+            marked_faces: Vec::new(),
+        };
+        assert_eq!(
+            Mesher::from_pslg(&tiny2).err(),
+            Some("the PSLG mesh must have at least 3 points")
+        );
+        assert_eq!(
+            Mesher::from_plc(&Samples::two_qua4()).err(),
+            Some("the PLC mesh must be 3D")
+        );
+        let tiny3 = Mesh {
+            ndim: 3,
+            points: vec![Point {
+                id: 0,
+                marker: 0,
+                coords: vec![0.0, 0.0, 0.0],
+            }],
+            cells: Vec::new(),
+            marked_edges: Vec::new(),
+            marked_faces: Vec::new(),
+        };
+        assert_eq!(
+            Mesher::from_plc(&tiny3).err(),
+            Some("the PLC mesh must have at least 4 points")
+        );
+
+        assert!(Mesher::quarter_ring_2d(1.0, 2.0, 0, 2, GeoKind::Tri3, None, false).is_err());
+        assert!(Mesher::quarter_ring_2d(1.0, 2.0, 2, 0, GeoKind::Tri3, None, false).is_err());
+        assert!(Mesher::quarter_ring_2d(2.0, 1.0, 2, 2, GeoKind::Tri3, None, false).is_err());
+        assert!(Mesher::quarter_ring_2d(1.0, 2.0, 2, 2, GeoKind::Tet4, None, false).is_err());
+        let qr2_area = Mesher::quarter_ring_2d(1.0, 2.0, 2, 3, GeoKind::Tri3, Some(0.2), true).unwrap();
+        qr2_area.check_all().unwrap();
+
+        assert!(Mesher::quarter_ring_3d(1.0, 2.0, 1.0, 0, 2, 1, GeoKind::Tet4, None, false).is_err());
+        assert!(Mesher::quarter_ring_3d(1.0, 2.0, 1.0, 2, 0, 1, GeoKind::Tet4, None, false).is_err());
+        assert!(Mesher::quarter_ring_3d(1.0, 2.0, 1.0, 2, 2, 0, GeoKind::Tet4, None, false).is_err());
+        assert!(Mesher::quarter_ring_3d(1.0, 2.0, 0.0, 2, 2, 1, GeoKind::Tet4, None, false).is_err());
+        assert!(Mesher::quarter_ring_3d(2.0, 1.0, 1.0, 2, 2, 1, GeoKind::Tet4, None, false).is_err());
+        assert!(Mesher::quarter_ring_3d(1.0, 2.0, 1.0, 2, 2, 1, GeoKind::Tri3, None, false).is_err());
+        let qr3_hex_fast = Mesher::quarter_ring_3d_with_effort(
+            1.0,
+            2.0,
+            1.0,
+            2,
+            3,
+            2,
+            GeoKind::Hex8,
+            Some(0.25),
+            MesherEffort::Fast,
+            true,
+        )
+        .unwrap();
+        qr3_hex_fast.check_all().unwrap();
+        let qr3_tet_fast = Mesher::quarter_ring_3d_with_effort(
+            1.0,
+            2.0,
+            1.0,
+            2,
+            3,
+            2,
+            GeoKind::Tet4,
+            Some(0.25),
+            MesherEffort::Fast,
+            true,
+        )
+        .unwrap();
+        qr3_tet_fast.check_all().unwrap();
     }
 }
