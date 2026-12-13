@@ -30,9 +30,6 @@ structopt = "0.3"
 criterion = "0.8"
 md-5 = "0.11"
 
-[patch.crates-io]
-meshcraft = { path = "../meshcraft" }
-
 [lints.clippy]
 approx_constant = "allow"        # allow large constants; e.g. for OEIS reference
 bool_assert_comparison = "allow" # allow "assert_eq!(x, true)" for better diagnostics
