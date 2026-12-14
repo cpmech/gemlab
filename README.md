@@ -42,7 +42,7 @@ This crate contains structures and functions for geometry computations, mesh gen
 
 ## Installation
 
-This crate builds with no external numerical library: `russell_lab` 5.8 and `meshcraft` 0.2 ship 100% pure-Rust BLAS/LAPACK and meshing kernels, so a plain `cargo build` works on a machine with no numerical library or C/C++ compiler at all. The tests and examples that draw figures write SVG through `figsvg`, so they need nothing beyond the Rust toolchain.
+This crate builds with no external numerical library: `russell_lab` 6.1 and `meshcraft` 0.2 ship 100% pure-Rust BLAS/LAPACK and meshing kernels, so a plain `cargo build` works on a machine with no numerical library or C/C++ compiler at all. The tests and examples that draw figures write SVG through `figsvg`, so they need nothing beyond the Rust toolchain.
 
 The following optional (Rust) features are available:
 

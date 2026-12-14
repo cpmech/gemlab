@@ -1438,7 +1438,7 @@ mod tests {
              ndiv = [2, 2]\n"
         );
         assert_eq!(
-            format!("{}", grid.stat()),
+            grid.stat().to_string(),
             "Summary\n\
              =======\n\
              ncell total = 2\n\

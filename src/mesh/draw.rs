@@ -1021,7 +1021,7 @@ mod tests {
 
     // Regenerate with:
     // cargo test print_golden_two_qua4_book_md5 -- --ignored --nocapture
-    const GOLDEN_TWO_QUA4_BOOK_MD5: &str = "695f3668f36307c8aa67997ae55b233e";
+    const GOLDEN_TWO_QUA4_BOOK_MD5: &str = "3c68793fcf2697c86d5ba64283bc4014";
 
     fn render_golden_two_qua4_book() -> String {
         let mesh = Samples::two_qua4();
@@ -1427,9 +1427,10 @@ mod tests {
         assert!(draw.zoom_circle_2d.is_some());
 
         let svg = render_2d_text(&mut draw, &mesh, "zoom_circle_replaces_zoom");
-        assert!(
-            !svg.contains("<rect"),
-            "the rectangular zoom left an indicator or a clip"
+        assert_eq!(
+            svg.matches("<rect").count(),
+            1,
+            "the rectangular zoom left an indicator or a clip (expected only the canvas background rect)"
         );
         assert_eq!(svg.matches("<clipPath").count(), 1);
         assert!(svg.contains("<clipPath id=\"clip0\"><circle "));
@@ -1759,7 +1760,7 @@ mod tests {
             .all(&mesh, &path)
             .unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("<rect"));
+        assert!(text.matches("<rect").count() > 1);
         assert!(text.contains("font-size=\"8\""));
         assert!(text.contains("fill=\"#e3f3ff\""));
         let at = annotation.get();
@@ -1778,7 +1779,7 @@ mod tests {
             .all(&mesh, &path)
             .unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("<rect"));
+        assert_eq!(text.matches("<rect").count(), 1);
         let _ = std::fs::remove_file(path);
     }
 

@@ -987,7 +987,7 @@ mod tests {
         // initial 'dist' matrix
         graph.calc_dist_and_next();
         assert_eq!(
-            format!("{}", graph.str_mat(false)),
+            graph.str_mat(false).to_string(),
             "┌         ┐\n\
              │ 0 1 ∞ 1 │\n\
              │ ∞ 0 1 ∞ │\n\
@@ -1001,7 +1001,7 @@ mod tests {
 
         // check 'dist'
         assert_eq!(
-            format!("{}", graph.str_mat(false)),
+            graph.str_mat(false).to_string(),
             "┌         ┐\n\
              │ 0 1 2 1 │\n\
              │ ∞ 0 1 2 │\n\
@@ -1048,7 +1048,7 @@ mod tests {
         // initial 'dist' matrix
         graph.calc_dist_and_next();
         assert_eq!(
-            format!("{}", graph.str_mat(false)),
+            graph.str_mat(false).to_string(),
             "┌             ┐\n\
              │  0  5  ∞ 10 │\n\
              │  ∞  0  3  ∞ │\n\
@@ -1062,7 +1062,7 @@ mod tests {
 
         // check 'dist'
         assert_eq!(
-            format!("{}", graph.str_mat(false)),
+            graph.str_mat(false).to_string(),
             "┌         ┐\n\
              │ 0 5 8 9 │\n\
              │ ∞ 0 3 4 │\n\
@@ -1088,7 +1088,7 @@ mod tests {
 
         // check 'dist'
         assert_eq!(
-            format!("{}", graph.str_mat(false)),
+            graph.str_mat(false).to_string(),
             "┌             ┐\n\
              │  0  5  8 10 │\n\
              │  ∞  0  3 16 │\n\
@@ -1163,7 +1163,7 @@ mod tests {
         // initial 'dist' matrix
         graph.calc_dist_and_next();
         assert_eq!(
-            format!("{}", graph.str_mat(false)),
+            graph.str_mat(false).to_string(),
             "┌                   ┐\n\
              │  0  6  8  ∞  ∞  ∞ │\n\
              │  ∞  0  ∞  ∞ 11  ∞ │\n\
@@ -1179,7 +1179,7 @@ mod tests {
 
         // check 'dist'
         assert_eq!(
-            format!("{}", graph.str_mat(false)),
+            graph.str_mat(false).to_string(),
             "┌                   ┐\n\
              │  0  6  8 17 17 20 │\n\
              │  ∞  0 21 18 11 14 │\n\
