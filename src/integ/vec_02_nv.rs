@@ -88,14 +88,19 @@ where
     F: FnMut(&mut Tensor1, usize, &Vector) -> Result<(), StrError>,
 {
     // check
-    let (space_ndim, _, nnode) = args.pad.dims();
+    let (space_ndim, geo_ndim, nnode) = args.pad.dims();
     let ii0 = args.ii0;
     if b.dim() < ii0 + nnode * space_ndim {
         return Err("b.len() must be ≥ ii0 + nnode ⋅ space_ndim");
     }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
+    }
 
-    // allocate auxiliary vector
+    // allocate auxiliary vectors
     let mut v = Tensor1::new();
+    let mut un = Tensor1::new();
+    let is_shell = space_ndim == 3 && geo_ndim == 2;
 
     // clear output vector
     if args.clear {
@@ -108,9 +113,13 @@ where
         let iota = args.gauss.coords(p);
         let weight = args.gauss.weight(p);
 
-        // calculate interpolation functions and Jacobian
+        // calculate interpolation functions and Jacobian (or surface metric for 3D shells)
         (args.pad.fn_interp)(&mut args.pad.interp, iota); // N
-        let det_jac = args.pad.calc_jacobian(iota)?;
+        let det_jac = if is_shell {
+            args.pad.calc_normal_vector(&mut un, iota)?
+        } else {
+            args.pad.calc_jacobian(iota)?
+        };
 
         // radius @ x(ιᵖ) from the geometry
         let radius = if args.axisymmetric {

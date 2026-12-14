@@ -1,6 +1,7 @@
 use super::CommonArgs;
 use crate::StrError;
 use russell_lab::Vector;
+use russell_tensor::Tensor1;
 
 /// Implements the shape(N) times scalar(S) integration case 01
 ///
@@ -85,10 +86,13 @@ where
     F: FnMut(usize, &Vector) -> Result<f64, StrError>,
 {
     // check
-    let nnode = args.pad.interp.dim();
+    let (space_ndim, geo_ndim, nnode) = args.pad.dims();
     let ii0 = args.ii0;
     if a.dim() < ii0 + nnode {
         return Err("a.len() must be ≥ ii0 + nnode");
+    }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
     }
 
     // clear output vector
@@ -97,14 +101,20 @@ where
     }
 
     // loop over integration points
+    let is_shell = space_ndim == 3 && geo_ndim == 2;
+    let mut un = Tensor1::new();
     for p in 0..args.gauss.npoint() {
         // ksi coordinates and weight
         let iota = args.gauss.coords(p);
         let weight = args.gauss.weight(p);
 
-        // calculate interpolation functions and Jacobian
+        // calculate interpolation functions and Jacobian (or surface metric for 3D shells)
         (args.pad.fn_interp)(&mut args.pad.interp, iota); // N
-        let det_jac = args.pad.calc_jacobian(iota)?;
+        let det_jac = if is_shell {
+            args.pad.calc_normal_vector(&mut un, iota)?
+        } else {
+            args.pad.calc_jacobian(iota)?
+        };
 
         // radius @ x(ιᵖ) from the geometry
         let radius = if args.axisymmetric {

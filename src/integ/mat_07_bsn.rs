@@ -97,6 +97,9 @@ where
     if ncol_kk < jj0 + nnode_alt {
         return Err("ncol(K) must be ≥ jj0 + pad_alt.nnode");
     }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
+    }
 
     // clear output matrix
     if args.clear {

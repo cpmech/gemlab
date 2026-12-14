@@ -116,6 +116,11 @@ impl GraphDir {
             nodes.insert(b);
         }
         let nnode = nodes.len();
+        for &node in &nodes {
+            if node >= nnode {
+                return Err("edge vertex ids must be contiguous starting from 0");
+            }
+        }
 
         // allocate graph
         Ok(GraphDir {
@@ -286,8 +291,10 @@ impl GraphDir {
         let nedge = self.edges.nrow();
         for e in 0..nedge {
             let (i, j) = (self.edges.get(e, 0), self.edges.get(e, 1));
-            self.dist.set(i, j, self.weights[e]);
-            self.next.set(i, j, j);
+            if self.weights[e] < self.dist.get(i, j) {
+                self.dist.set(i, j, self.weights[e]);
+                self.next.set(i, j, j);
+            }
         }
     }
 

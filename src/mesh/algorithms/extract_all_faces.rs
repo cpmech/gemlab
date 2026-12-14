@@ -1,4 +1,5 @@
 use crate::mesh::{FaceKey, MapFaceToCells, Mesh};
+use crate::shapes::GeoClass;
 use russell_lab::sort4;
 use std::collections::HashMap;
 
@@ -18,8 +19,9 @@ pub(crate) fn extract_all_faces(mesh: &Mesh) -> MapFaceToCells {
     let mut faces = HashMap::new();
     mesh.cells.iter().for_each(|cell| {
         if cell.kind.ndim() == 3 {
+            let is_quad_face = cell.kind.face_kind().is_some_and(|fk| fk.class() == GeoClass::Qua);
             for f in 0..cell.kind.nface() {
-                let mut face_key: FaceKey = if cell.kind.face_nnode() > 3 {
+                let mut face_key: FaceKey = if is_quad_face {
                     (
                         cell.points[cell.kind.face_node_id(f, 0)],
                         cell.points[cell.kind.face_node_id(f, 1)],

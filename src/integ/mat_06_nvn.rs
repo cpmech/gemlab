@@ -99,6 +99,9 @@ where
     if ncol_kk < jj0 + nnode_alt {
         return Err("ncol(K) must be ≥ jj0 + pad_alt.nnode");
     }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
+    }
 
     // allocate auxiliary vector
     let mut v = Tensor1::new();

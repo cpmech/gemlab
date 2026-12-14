@@ -71,7 +71,7 @@ impl GraphUnd {
         let nnode = adjacency_set.len();
         let mut queue = VecDeque::with_capacity(nnode);
         let mut explored = vec![false; nnode];
-        if check_connectivity {
+        if check_connectivity && nnode > 0 {
             explored[0] = true;
             queue.push_back(0);
             while !queue.is_empty() {
@@ -168,8 +168,13 @@ impl GraphUnd {
         let mut adjacency_set = vec![HashSet::new(); nnode];
         for e in 0..nedge {
             let (a, b) = (edges.at(e, 0), edges.at(e, 1));
-            adjacency_set[a].insert(b);
-            adjacency_set[b].insert(a);
+            if a >= nnode || b >= nnode {
+                return Err("edge vertex ids must be contiguous starting from 0");
+            }
+            if a != b {
+                adjacency_set[a].insert(b);
+                adjacency_set[b].insert(a);
+            }
         }
 
         // allocate graph
@@ -221,10 +226,18 @@ impl GraphUnd {
         if self.degree.len() != nnode {
             return Err("Cuthill-McKee algorithm requires the degree of vertices (calc_degree must be set to true)");
         }
+        if nnode == 0 {
+            return Ok(Vec::new());
+        }
 
         // root point
         let root = match start_point {
-            Some(p) => p,
+            Some(p) => {
+                if p >= nnode {
+                    return Err("start_point is out of bounds");
+                }
+                p
+            }
             None => self.pseudo_peripheral(None)?,
         };
 
@@ -237,16 +250,16 @@ impl GraphUnd {
         // allocate auxiliary structures
         let mut ordering = vec![0; nnode];
 
-        // first label
+        // execute BFS over the starting component and any remaining disconnected components
         let mut label = 0;
-        self.explored[root] = true;
-        ordering[label] = root;
-        label += 1;
-        self.queue.push_back(root);
+        let mut next_seed = Some(root);
+        while let Some(seed) = next_seed {
+            self.explored[seed] = true;
+            ordering[label] = seed;
+            label += 1;
+            self.queue.push_back(seed);
 
-        // execute a breadth-first search (BFS)
-        while !self.queue.is_empty() {
-            if let Some(a) = self.queue.pop_front() {
+            while let Some(a) = self.queue.pop_front() {
                 for b in &self.adjacency[a] {
                     if !self.explored[*b] {
                         self.explored[*b] = true;
@@ -256,6 +269,13 @@ impl GraphUnd {
                     }
                 }
             }
+
+            if label == nnode {
+                break;
+            }
+            next_seed = (0..nnode)
+                .filter(|&i| !self.explored[i])
+                .min_by_key(|&i| (self.degree[i], i));
         }
 
         // reverse ordering
@@ -270,6 +290,9 @@ impl GraphUnd {
         // clear auxiliary structures
         self.queue.clear();
         let nnode = self.adjacency.len();
+        if source >= nnode || destination >= nnode {
+            return Vec::new();
+        }
         if self.distance.len() != nnode {
             self.distance = vec![0; nnode];
         }
@@ -296,6 +319,11 @@ impl GraphUnd {
                     }
                 }
             }
+        }
+
+        // unreachable destination
+        if source != destination && self.parent[destination] == usize::MAX {
+            return Vec::new();
         }
 
         // run backwards to find the path

@@ -247,11 +247,10 @@ fn add_to_kk_axisymmetric<const N: usize>(
 /// Calculates the B matrix @ integration point `ιᵖ`
 ///
 /// Note: `pad` must be computed already
-fn calc_bb_matrix(bb_mat: &mut Matrix, pad: &Scratchpad, axisymmetric: bool) -> f64 {
+fn calc_bb_matrix(bb_mat: &mut Matrix, pad: &Scratchpad, axisymmetric: bool, radius: f64) {
     let (space_ndim, _, nnode) = pad.dims();
     let bb = &pad.gradient;
     let nn = &pad.interp;
-    let mut radius = 1.0;
     if space_ndim == 3 {
         for i in 0..nnode {
             bb_mat.set(0, 0 + i * 3, bb.get(i, 0));
@@ -266,10 +265,6 @@ fn calc_bb_matrix(bb_mat: &mut Matrix, pad: &Scratchpad, axisymmetric: bool) -> 
         }
     } else {
         if axisymmetric {
-            radius = 0.0;
-            for m in 0..nnode {
-                radius += nn[m] * pad.xxt.get(0, m);
-            }
             for i in 0..nnode {
                 bb_mat.set(0, 0 + i * 2, bb.get(i, 0));
                 bb_mat.set(1, 1 + i * 2, bb.get(i, 1));
@@ -286,7 +281,6 @@ fn calc_bb_matrix(bb_mat: &mut Matrix, pad: &Scratchpad, axisymmetric: bool) -> 
             }
         }
     }
-    radius
 }
 
 /// Adds contribution to the stiffness matrix
@@ -295,17 +289,16 @@ fn calc_bb_matrix(bb_mat: &mut Matrix, pad: &Scratchpad, axisymmetric: bool) -> 
 ///   K   += α  Bᵀ ⋅  D  ⋅  B
 /// (n,n)     (n,m) (m,m) (m,n)
 ///
-/// Kij += α Bki ⋅ Dkl ⋅ Blj
+/// K[ii0+i, jj0+j] += α Bki ⋅ Dkl ⋅ Blj
 /// ```
-fn add_to_stiff_mat<const N: usize>(kk: &mut Matrix, alpha: f64, bb: &Matrix, dd: &Tensor4<N>) {
+fn add_to_stiff_mat<const N: usize>(kk: &mut Matrix, ii0: usize, jj0: usize, alpha: f64, bb: &Matrix, dd: &Tensor4<N>) {
     let (m, n) = bb.dims();
     assert_eq!(m, N);
-    assert_eq!(kk.dims(), (n, n));
     for i in 0..n {
         for j in 0..n {
             for k in 0..m {
                 for l in 0..m {
-                    kk.add(i, j, alpha * bb.get(k, i) * dd.get(k, l) * bb.get(l, j));
+                    kk.add(ii0 + i, jj0 + j, alpha * bb.get(k, i) * dd.get(k, l) * bb.get(l, j));
                 }
             }
         }
@@ -320,10 +313,11 @@ where
     // check
     let (space_ndim, _, nnode) = args.pad.dims();
     let (nrow_kk, ncol_kk) = kk.dims();
-    if nrow_kk < args.ii0 + nnode * space_ndim {
+    let (ii0, jj0) = (args.ii0, args.jj0);
+    if nrow_kk < ii0 + nnode * space_ndim {
         return Err("nrow(K) must be ≥ ii0 + nnode ⋅ space_ndim");
     }
-    if ncol_kk < args.jj0 + nnode * space_ndim {
+    if ncol_kk < jj0 + nnode * space_ndim {
         return Err("ncol(K) must be ≥ jj0 + nnode ⋅ space_ndim");
     }
     if args.axisymmetric && space_ndim != 2 {
@@ -354,15 +348,22 @@ where
         // calculate interpolation functions, Jacobian, and gradient
         let det_jac = args.pad.calc_gradient(iota)?; // N and B
 
+        // radius @ x(ιᵖ) from the geometry
+        let radius = if args.axisymmetric {
+            args.pad.calc_radius(iota)?
+        } else {
+            1.0
+        };
+
         // calculate D tensor
         let nn = &args.pad.interp;
         let bb = &args.pad.gradient;
         fn_dd(&mut dd, p, nn, bb)?;
 
         // add contribution to K matrix
-        let radius = calc_bb_matrix(&mut bb_mat, args.pad, args.axisymmetric);
+        calc_bb_matrix(&mut bb_mat, args.pad, args.axisymmetric, radius);
         let coef = det_jac * weight * args.alpha * radius;
-        add_to_stiff_mat(kk, coef, &bb_mat, &dd);
+        add_to_stiff_mat(kk, ii0, jj0, coef, &bb_mat, &dd);
     }
     Ok(())
 }

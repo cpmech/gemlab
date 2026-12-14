@@ -909,6 +909,12 @@ impl Block {
                                         continue; // skip edge that belongs to the constrained side (face) (nothing should be changed on that edge)
                                     }
                                 }
+                                // Also skip edges whose middle/interior nodes themselves lie on an adjacent constrained side
+                                if (2..target_edge_nnode).any(|idx| {
+                                    constrained_point_to_side.contains_key(&points[target.edge_node_id(e, idx)])
+                                }) {
+                                    continue;
+                                }
                                 // check if the edge contains the constrained point
                                 let mut edge_contains_point = false;
                                 for idx in 0..target_edge_nnode {

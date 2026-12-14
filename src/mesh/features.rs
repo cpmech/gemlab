@@ -702,7 +702,7 @@ impl<'a> Features<'a> {
     ///
     /// * If at least one point has been found, returns a **sorted** array of point ids.
     /// * Otherwise, returns an error
-    pub fn search_point_ids<F>(&self, at: At, filter: F) -> Result<Vec<PointId>, StrError>
+    pub fn search_point_ids<F>(&self, at: At, mut filter: F) -> Result<Vec<PointId>, StrError>
     where
         F: FnMut(&[f64]) -> bool,
     {
@@ -742,7 +742,9 @@ impl<'a> Features<'a> {
             At::XY(x, y) => {
                 if self.mesh.ndim == 2 {
                     if let Some(id) = self.grid.search(&[x, y])? {
-                        point_ids.insert(id);
+                        if filter(&self.mesh.points[id].coords) {
+                            point_ids.insert(id);
+                        }
                     }
                 } else {
                     for id in self.grid.search_on_line(&[x, y, 0.0], &[x, y, 1.0], filter)? {
@@ -773,7 +775,9 @@ impl<'a> Features<'a> {
                     return Err("At::XYZ works in 3D only");
                 } else {
                     if let Some(id) = self.grid.search(&[x, y, z])? {
-                        point_ids.insert(id);
+                        if filter(&self.mesh.points[id].coords) {
+                            point_ids.insert(id);
+                        }
                     }
                 }
             }

@@ -80,6 +80,9 @@ impl Scratchpad {
         if ksi.len() != geo_ndim {
             return Err("ksi.len() must be equal to geo_ndim = space_ndim");
         }
+        if !self.ok_xxt {
+            return Err("all components of the coordinates matrix must be set first");
+        }
 
         // use linear interpolation to guess ksi
         let (kmin, kdel) = if self.geo_kind.is_tri_or_tet() {
@@ -97,14 +100,19 @@ impl Scratchpad {
             }
         }
         for j in 0..space_ndim {
-            ksi[j] = kmin + kdel * (x.get(j) - xmin[j]) / (xmax[j] - xmin[j]);
+            let dx = xmax[j] - xmin[j];
+            ksi[j] = if dx > 0.0 {
+                kmin + kdel * (x.get(j) - xmin[j]) / dx
+            } else {
+                kmin + 0.5 * kdel
+            };
         }
 
         // perform iterations
         let mut residual = Vector::new(space_ndim);
         let mut x_at_ksi = Tensor1::new();
         let mut delta_ksi = Vector::new(geo_ndim);
-        for it in 0..nit_max {
+        for it in 0..=nit_max {
             // check residual
             self.calc_coords(&mut x_at_ksi, ksi)?;
             for i in 0..space_ndim {
@@ -112,6 +120,9 @@ impl Scratchpad {
             }
             if vec_norm(&residual, Norm::Euc) <= tol {
                 return Ok(it);
+            }
+            if it == nit_max {
+                break;
             }
 
             // calc Jacobian

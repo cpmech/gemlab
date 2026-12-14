@@ -121,6 +121,9 @@ impl Scratchpad {
         if space_ndim == 3 && geo_ndim != 2 {
             return Err("calc_normal_vector requires geo_ndim = 2 in 3D (SHELL in 3D)");
         }
+        if !self.ok_xxt {
+            return Err("all components of the coordinates matrix must be set first");
+        }
 
         // matrix L: dNᵐ/dξ of the geometry
         (self.fn_deriv_geo)(&mut self.deriv_geo, ksi);

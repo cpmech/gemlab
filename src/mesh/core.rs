@@ -629,17 +629,11 @@ impl Mesh {
         if old_to_new.len() != npoint {
             return Err("old_to_new.len() must be equal to the number of points");
         }
+        // Validate range and bijection before mutating self so errors leave the mesh intact.
         let mut updated = vec![false; npoint];
-        let points = self.points.clone();
-        for old in 0..npoint {
-            let new = old_to_new[old];
+        for &new in old_to_new {
             if new >= npoint {
                 return Err("new point id is out of range");
-            }
-            self.points[new].id = new;
-            self.points[new].marker = points[old].marker;
-            for k in 0..self.ndim {
-                self.points[new].coords[k] = points[old].coords[k];
             }
             updated[new] = true;
         }
@@ -648,10 +642,31 @@ impl Mesh {
                 return Err("not all points have been updated");
             }
         }
+        let points = self.points.clone();
+        for old in 0..npoint {
+            let new = old_to_new[old];
+            self.points[new].id = new;
+            self.points[new].marker = points[old].marker;
+            for k in 0..self.ndim {
+                self.points[new].coords[k] = points[old].coords[k];
+            }
+        }
         for cell in &mut self.cells {
             for i in 0..cell.points.len() {
                 let old = cell.points[i];
                 cell.points[i] = old_to_new[old];
+            }
+        }
+        for edge in &mut self.marked_edges {
+            edge.1 = old_to_new[edge.1];
+            edge.2 = old_to_new[edge.2];
+        }
+        for face in &mut self.marked_faces {
+            face.1 = old_to_new[face.1];
+            face.2 = old_to_new[face.2];
+            face.3 = old_to_new[face.3];
+            if face.4 != usize::MAX {
+                face.4 = old_to_new[face.4];
             }
         }
         Ok(())

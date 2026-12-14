@@ -1,6 +1,7 @@
 use super::Gauss;
 use crate::StrError;
 use crate::shapes::Scratchpad;
+use russell_tensor::Tensor1;
 
 /// Implements the integration of a scalar field over a geometric shape
 ///
@@ -33,6 +34,9 @@ where
     F: FnMut(usize) -> Result<f64, StrError>,
 {
     // result from integration
+    let (space_ndim, geo_ndim, _) = pad.dims();
+    let is_shell = space_ndim == 3 && geo_ndim == 2;
+    let mut un = Tensor1::new();
     let mut ii = 0.0;
 
     // loop over integration points
@@ -41,8 +45,12 @@ where
         let iota = gauss.coords(p);
         let weight = gauss.weight(p);
 
-        // calculate Jacobian
-        let det_jac = pad.calc_jacobian(iota)?;
+        // calculate Jacobian (or surface area metric for 3D shells)
+        let det_jac = if is_shell {
+            pad.calc_normal_vector(&mut un, iota)?
+        } else {
+            pad.calc_jacobian(iota)?
+        };
 
         // calculate s
         let s = fn_s(p)?;

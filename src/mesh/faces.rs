@@ -1,5 +1,5 @@
 use super::{AsCell, CellId, PointId};
-use crate::shapes::GeoKind;
+use crate::shapes::{GeoClass, GeoKind};
 use russell_lab::sort4;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -27,9 +27,10 @@ pub struct Face {
 }
 
 impl Face {
-    /// Returns the sorted list of key points
+    /// Returns the sorted list of key points (3 corners + `usize::MAX` for triangular faces,
+    /// 4 corners for quadrilateral faces)
     pub fn key(&self) -> FaceKey {
-        let mut key = if self.points.len() > 3 {
+        let mut key = if self.kind.class() == GeoClass::Qua {
             (self.points[0], self.points[1], self.points[2], self.points[3])
         } else {
             (self.points[0], self.points[1], self.points[2], usize::MAX)

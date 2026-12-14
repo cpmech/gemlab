@@ -66,6 +66,9 @@ use russell_tensor::Tensor1;
 /// }
 /// ```
 pub fn get_points_coords(pad: &mut Scratchpad, gauss: &Gauss) -> Result<Vec<Tensor1>, StrError> {
+    if gauss.class != pad.geo_kind.class() {
+        return Err("gauss.class must be equal to pad.geo_kind.class()");
+    }
     let mut all_coords = Vec::new();
     let ngauss = gauss.npoint();
     for p in 0..ngauss {

@@ -33,13 +33,13 @@ use russell_lab::{Matrix, mat_inverse, mat_pseudo_inverse};
 /// spurious results. To avoid such results and minimize the errors, we adopt the method
 /// proposed by Durand and Farias in Reference #1. In this case, a correction matrix `A` is
 /// applied to the pseudo-inverse, and a translation `ξ B` is applied to the result.
-/// An exception exists: with a single integration point, the pseudo-inverse is returned
-/// without any correction. In summary:
+/// An exception exists: with a single integration point, the column of ones is returned
+/// (exact constant-field extrapolation by partition of unity). In summary:
 ///
 /// ```text
 ///     ⎧ P⁻¹         if np = nv (exact)
 /// E = ⎨ P⁺          if np > nv (over-determined)
-///     │ P⁺          if np = 1 < nv (exception case)
+///     │ 1           if np = 1 < nv (constant extrapolation)
 ///     ⎩ P⁺ A + ξ B  if np < nv (under-determined)
 /// ```
 ///
@@ -127,21 +127,32 @@ use russell_lab::{Matrix, mat_inverse, mat_pseudo_inverse};
 /// }
 /// ```
 pub fn get_extrap_matrix(pad: &mut Scratchpad, gauss: &Gauss) -> Result<Matrix, StrError> {
+    // check
+    if gauss.class != pad.kind.class() {
+        return Err("gauss.class must be equal to pad.kind.class()");
+    }
+
     // constants
     let (nv, geo_ndim) = pad.deriv.dims();
     let np = gauss.npoint();
 
-    // calculate interpolation matrix P
-    let mut pp = get_interp_matrix(pad, gauss);
-
     // allocate output
     let mut ee = Matrix::new(nv, np);
+
+    // handle single integration point (constant extrapolation by partition of unity)
+    if np == 1 {
+        ee.fill(1.0);
+        return Ok(ee);
+    }
+
+    // calculate interpolation matrix P
+    let mut pp = get_interp_matrix(pad, gauss);
 
     // handle cases
     if np == nv {
         // E ← P⁻¹
         mat_inverse(&mut ee, &pp)?;
-    } else if np > nv || np == 1 {
+    } else if np > nv {
         // E ← P⁺
         mat_pseudo_inverse(&mut ee, &mut pp)?;
     } else {

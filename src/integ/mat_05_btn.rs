@@ -92,7 +92,8 @@ where
     if pad_alt.kind.class() != args.pad.kind.class() || pad_alt.kind.ndim() != args.pad.kind.ndim() {
         return Err("pad_alt and pad must be of the same class and geo_ndim (e.g. Qua4 with Qua8)");
     }
-    if pad_alt.dims().1 != space_ndim {
+    let (space_ndim_alt, geo_ndim_alt, _) = pad_alt.dims();
+    if space_ndim_alt != space_ndim || geo_ndim_alt != space_ndim {
         return Err("mat_05_btn requires pad_alt with geo_ndim = space_ndim");
     }
     if nrow_kk < ii0 + nnode_alt {
@@ -100,6 +101,9 @@ where
     }
     if ncol_kk < jj0 + nnode * space_ndim {
         return Err("ncol(K) must be ≥ jj0 + pad.nnode ⋅ space_ndim");
+    }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
     }
     if N != 2 * space_ndim {
         return Err("tensor dimension N must equal 2 * space_ndim");

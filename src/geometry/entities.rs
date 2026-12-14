@@ -144,7 +144,7 @@ impl Triangle2d {
         let len_ab = (ab.ux * ab.ux + ab.uy * ab.uy).sqrt();
         let len_ac = (ac.ux * ac.ux + ac.uy * ac.uy).sqrt();
         let angle_a = if len_ab > 0.0 && len_ac > 0.0 {
-            (dot_a / (len_ab * len_ac)).acos()
+            (dot_a / (len_ab * len_ac)).clamp(-1.0, 1.0).acos()
         } else {
             0.0
         };
@@ -154,7 +154,7 @@ impl Triangle2d {
         let len_ba = (ba.ux * ba.ux + ba.uy * ba.uy).sqrt();
         let len_bc = (bc.ux * bc.ux + bc.uy * bc.uy).sqrt();
         let angle_b = if len_ba > 0.0 && len_bc > 0.0 {
-            (dot_b / (len_ba * len_bc)).acos()
+            (dot_b / (len_ba * len_bc)).clamp(-1.0, 1.0).acos()
         } else {
             0.0
         };
@@ -164,7 +164,7 @@ impl Triangle2d {
         let len_ca = (ca.ux * ca.ux + ca.uy * ca.uy).sqrt();
         let len_cb = (cb.ux * cb.ux + cb.uy * cb.uy).sqrt();
         let angle_c = if len_ca > 0.0 && len_cb > 0.0 {
-            (dot_c / (len_ca * len_cb)).acos()
+            (dot_c / (len_ca * len_cb)).clamp(-1.0, 1.0).acos()
         } else {
             0.0
         };

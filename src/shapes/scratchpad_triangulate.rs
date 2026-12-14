@@ -30,6 +30,9 @@ impl Scratchpad {
         if !tri_or_qua {
             return Err("triangulate works with Tri and Qua classes only");
         }
+        if !self.ok_xxt {
+            return Err("all components of the coordinates matrix must be set first");
+        }
         let space_ndim = self.space_ndim();
         let nnode = kind.nnode();
         let mut x = Tensor1::new();

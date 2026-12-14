@@ -177,7 +177,16 @@ impl GridSearch {
         if ndiv_long < 1 {
             return Err("ndiv must be ≥ 1");
         }
-        let ndiv = num_divisions(1, ndiv_long, xmin, xmax)?; // checks that xmax > xmin
+        let ndiv = if ndiv_long == 1 {
+            for i in 0..ndim {
+                if xmax[i] <= xmin[i] {
+                    return Err("xmax must be greater than xmin");
+                }
+            }
+            vec![1; ndim]
+        } else {
+            num_divisions(1, ndiv_long, xmin, xmax)? // checks that xmax > xmin
+        };
         let coefficient = vec![1, ndiv[0], ndiv[0] * ndiv[1]];
 
         // tolerance
@@ -830,7 +839,7 @@ impl GridSearch {
             self.container_center(&mut cen, i, j, k);
             // check if the center of container is near the circle
             let distance = point_circle_distance(circle_center, radius, &cen)?;
-            if distance <= self.radius + self.tol_dist {
+            if f64::abs(distance) <= self.radius + self.tol_dist {
                 nearest_containers.push(*key);
             }
         }
@@ -848,7 +857,7 @@ impl GridSearch {
             self.container_center(&mut cen, i, j, k);
             // check if the center of container is near the cylinder
             let distance = point_cylinder_distance(a, b, radius, &cen)?;
-            if distance <= self.radius + self.tol_dist {
+            if f64::abs(distance) <= self.radius + self.tol_dist {
                 nearest_containers.push(*key);
             }
         }
@@ -1647,6 +1656,14 @@ mod tests {
         let mut indices = grid.containers_near_circle(&CIRCLE.0, CIRCLE.1).unwrap();
         indices.sort();
         assert_eq!(indices, &[20, 21, 25, 29]);
+
+        // Container deep inside a large circle must be pruned (abs(signed_distance) check)
+        let mut big = GridSearch::new(&[-5.0, -5.0], &[5.0, 5.0], Some(10), Some(1e-3), Some(0.0)).unwrap();
+        big.insert(0, &[0.0, 0.0]).unwrap(); // deep inside radius 4.0 circle
+        big.insert(1, &[4.0, 0.0]).unwrap(); // on the circle
+        let near = big.containers_near_circle(&[0.0, 0.0], 4.0).unwrap();
+        let center_key = big.calc_container_key(&[0.0, 0.0]).unwrap();
+        assert!(!near.contains(&center_key));
     }
 
     #[test]

@@ -14,6 +14,15 @@ impl Structured {
     pub fn from_blocks_2d(blocks: &Blocks2d, target: GeoKind, renumber: bool) -> Result<Mesh, StrError> {
         // allocate empty meshes array
         let nb = blocks.regions.len();
+        if nb == 0 {
+            return Err("blocks.regions must have at least one region");
+        }
+        if !blocks.div_weights.is_empty() && blocks.div_weights.len() != nb {
+            return Err("blocks.div_weights must be empty or have length equal to blocks.regions.len()");
+        }
+        if !blocks.edge_constraints.is_empty() && blocks.edge_constraints.len() != nb {
+            return Err("blocks.edge_constraints must be empty or have length equal to blocks.regions.len()");
+        }
         let mut meshes = Vec::with_capacity(nb);
 
         // create a map of boundary markers
@@ -44,13 +53,14 @@ impl Structured {
             b.set_marker(att);
 
             // set division weights
-            let (wx, wy) = &blocks.div_weights[i];
-            if !wx.is_empty() && !wy.is_empty() {
-                b.set_div_weights_2d(wx, wy)?;
+            if let Some((wx, wy)) = blocks.div_weights.get(i) {
+                if !wx.is_empty() && !wy.is_empty() {
+                    b.set_div_weights_2d(wx, wy)?;
+                }
             }
 
             // set constraints
-            if let Some(c) = blocks.edge_constraints[i].as_ref() {
+            if let Some(Some(c)) = blocks.edge_constraints.get(i) {
                 b.set_edge_constraint(c.0, Some(c.1.clone()))?;
             }
 
@@ -73,7 +83,11 @@ impl Structured {
         }
 
         // join all meshes
-        let mut mesh = join_meshes(&meshes.iter().collect::<Vec<_>>())?;
+        let mut mesh = if meshes.len() == 1 {
+            meshes.pop().unwrap()
+        } else {
+            join_meshes(&meshes.iter().collect::<Vec<_>>())?
+        };
 
         // renumber the vertices
         if renumber {
@@ -86,6 +100,15 @@ impl Structured {
     pub fn from_blocks_3d(blocks: &Blocks3d, target: GeoKind, renumber: bool) -> Result<Mesh, StrError> {
         // allocate empty meshes array
         let nb = blocks.regions.len();
+        if nb == 0 {
+            return Err("blocks.regions must have at least one region");
+        }
+        if !blocks.div_weights.is_empty() && blocks.div_weights.len() != nb {
+            return Err("blocks.div_weights must be empty or have length equal to blocks.regions.len()");
+        }
+        if !blocks.face_constraints.is_empty() && blocks.face_constraints.len() != nb {
+            return Err("blocks.face_constraints must be empty or have length equal to blocks.regions.len()");
+        }
         let mut meshes = Vec::with_capacity(nb);
 
         // create a map of boundary markers
@@ -138,13 +161,14 @@ impl Structured {
             b.set_marker(marker);
 
             // set division weights
-            let (wx, wy, wz) = &blocks.div_weights[i];
-            if !wx.is_empty() && !wy.is_empty() && !wz.is_empty() {
-                b.set_div_weights_3d(wx, wy, wz)?;
+            if let Some((wx, wy, wz)) = blocks.div_weights.get(i) {
+                if !wx.is_empty() && !wy.is_empty() && !wz.is_empty() {
+                    b.set_div_weights_3d(wx, wy, wz)?;
+                }
             }
 
             // set constraints
-            if let Some(c) = blocks.face_constraints[i].as_ref() {
+            if let Some(Some(c)) = blocks.face_constraints.get(i) {
                 b.set_face_constraint(c.0, Some(c.1.clone()))?;
             }
 
@@ -183,7 +207,11 @@ impl Structured {
         }
 
         // join all meshes
-        let mut mesh = join_meshes(&meshes.iter().collect::<Vec<_>>())?;
+        let mut mesh = if meshes.len() == 1 {
+            meshes.pop().unwrap()
+        } else {
+            join_meshes(&meshes.iter().collect::<Vec<_>>())?
+        };
 
         // renumber the vertices
         if renumber {
@@ -1102,14 +1130,14 @@ impl Structured {
                 if yb <= ya {
                     return Err("y values must be sorted ascending");
                 }
-                let mut ba = Block::new(&[[xa, ya], [xxb, ya], [xxb, yb], [xa, yb]]).unwrap();
-                let mut bb = Block::new(&[[xxb, ya], [xc, ya], [xc, yb], [xxb, yb]]).unwrap();
-                ba.set_ndiv(&[na, ny[l]]).unwrap();
-                bb.set_ndiv(&[nb, ny[l]]).unwrap();
+                let mut ba = Block::new(&[[xa, ya], [xxb, ya], [xxb, yb], [xa, yb]])?;
+                let mut bb = Block::new(&[[xxb, ya], [xc, ya], [xc, yb], [xxb, yb]])?;
+                ba.set_ndiv(&[na, ny[l]])?;
+                bb.set_ndiv(&[nb, ny[l]])?;
                 ba.set_marker(markers[l]);
                 bb.set_marker(markers[l]);
                 meshes.push(ba.subdivide(target)?);
-                meshes.push(bb.subdivide(target).unwrap());
+                meshes.push(bb.subdivide(target)?);
                 ya = yb;
             }
         } else {
@@ -1118,18 +1146,18 @@ impl Structured {
                 if yb <= ya {
                     return Err("y values must be sorted ascending");
                 }
-                let mut block = Block::new(&[[xa, ya], [xc, ya], [xc, yb], [xa, yb]]).unwrap();
-                block.set_ndiv(&[na, ny[l]]).unwrap();
+                let mut block = Block::new(&[[xa, ya], [xc, ya], [xc, yb], [xa, yb]])?;
+                block.set_ndiv(&[na, ny[l]])?;
                 block.set_marker(markers[l]);
-                let mesh = block.subdivide(target)?;
-                if n_layer == 1 {
-                    return Ok(mesh);
-                }
-                meshes.push(mesh);
+                meshes.push(block.subdivide(target)?);
                 ya = yb;
             }
         }
-        let mut mesh = join_meshes(&meshes.iter().collect::<Vec<_>>())?;
+        let mut mesh = if meshes.len() == 1 {
+            meshes.pop().unwrap()
+        } else {
+            join_meshes(&meshes.iter().collect::<Vec<_>>())?
+        };
         if renumber {
             GraphUnd::renumber_mesh(&mut mesh, false)?;
         }

@@ -50,7 +50,7 @@ where
     F: FnMut(usize, &Vector, &Matrix) -> Result<f64, StrError>,
 {
     // check
-    let nnode = args.pad.interp.dim();
+    let (space_ndim, _, nnode) = args.pad.dims();
     let (nrow_kk, ncol_kk) = kk.dims();
     let (ii0, jj0) = (args.ii0, args.jj0);
     if nrow_kk < ii0 + nnode {
@@ -58,6 +58,9 @@ where
     }
     if ncol_kk < jj0 + nnode {
         return Err("ncol(K) must be ≥ jj0 + nnode");
+    }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
     }
 
     // clear output matrix

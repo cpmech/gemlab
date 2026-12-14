@@ -89,7 +89,11 @@ fn join_two_meshes(a: &Mesh, b: &Mesh) -> Result<Mesh, StrError> {
         let p1new = map_old_to_new_point_id_b[*p1];
         let p2new = map_old_to_new_point_id_b[*p2];
         let p3new = map_old_to_new_point_id_b[*p3];
-        let p4new = map_old_to_new_point_id_b[*p4];
+        let p4new = if *p4 == usize::MAX {
+            usize::MAX
+        } else {
+            map_old_to_new_point_id_b[*p4]
+        };
         let mut face_key = (p1new, p2new, p3new, p4new);
         sort4(&mut face_key.0, &mut face_key.1, &mut face_key.2, &mut face_key.3);
         marked_faces_map.entry(face_key).or_insert(*marker);

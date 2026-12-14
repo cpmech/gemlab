@@ -948,19 +948,20 @@ fn draw_edge_markers_2d(
         pad.calc_normal_vector(&mut un, ksi)?;
         pad.calc_coords(&mut x, ksi)?;
 
-        // the marker runs along the edge normal; snap near-horizontal and
-        // near-vertical normals so that the text stays exactly horizontal or vertical
+        // the text is rotated about the anchor itself, so the glyphs stay on the leader tip
+        let midpoint = layout.map([x.get(0), x.get(1)]);
+        let anchor = layout.map([x.get(0) + s * un.get(0), x.get(1) + s * un.get(1)]);
+
+        // the marker runs along the page-space leader (+y is down in SVG); snap near-horizontal
+        // and near-vertical normals so that the text stays exactly horizontal or vertical
         let deg = if f64::abs(un.get(1)) < tol_edge_marker {
             0.0
         } else if f64::abs(un.get(0)) < tol_edge_marker {
             90.0
         } else {
-            f64::atan(un.get(1) / un.get(0)) * 180.0 / PI
+            f64::atan((anchor[1] - midpoint[1]) / (anchor[0] - midpoint[0])) * 180.0 / PI
         };
 
-        // the text is rotated about the anchor itself, so the glyphs stay on the leader tip
-        let midpoint = layout.map([x.get(0), x.get(1)]);
-        let anchor = layout.map([x.get(0) + s * un.get(0), x.get(1) + s * un.get(1)]);
         canvas.line(midpoint, anchor, &FigStroke::hairline());
         canvas.group(Some(FigTransform::rotate(deg, anchor[0], anchor[1])), None, |c| {
             c.text(

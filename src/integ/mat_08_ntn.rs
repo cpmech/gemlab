@@ -67,6 +67,9 @@ where
     if ncol_kk < jj0 + nnode * space_ndim {
         return Err("ncol(K) must be ≥ jj0 + nnode ⋅ space_ndim");
     }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
+    }
     if N != 2 * space_ndim {
         return Err("tensor dimension N must equal 2 * space_ndim");
     }

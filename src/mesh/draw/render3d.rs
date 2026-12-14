@@ -484,13 +484,14 @@ fn build_cut_plane(cutaway: Option<[f64; 4]>, diagonal: f64) -> Result<Option<Cu
     if !(a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite()) {
         return Err("the cutaway plane must have finite coefficients");
     }
-    let normal = match normalize([a, b, c]) {
-        Some(normal) => normal,
-        None => return Err("the cutaway plane normal must be non-zero"),
-    };
+    let size = length([a, b, c]);
+    if !size.is_finite() || size <= f64::MIN_POSITIVE {
+        return Err("the cutaway plane normal must be non-zero");
+    }
+    let normal = [a / size, b / size, c / size];
     Ok(Some(CutPlane {
         normal,
-        offset: d,
+        offset: d / size,
         eps: 1.0e-9 * diagonal.max(1.0),
     }))
 }
@@ -1436,8 +1437,7 @@ fn draw_scene(
                 continue;
             }
             if let Some(plane) = scene.cut {
-                let (a, b) = (edge.line.points[0], edge.line.points[edge.line.points.len() - 1]);
-                if plane.side(a) > plane.eps || plane.side(b) > plane.eps {
+                if edge.line.points.iter().any(|p| plane.side(*p) > plane.eps) {
                     continue;
                 }
             }
@@ -2343,7 +2343,9 @@ mod tests {
     fn a_corner_cut_inserts_clipped_vertices() {
         let mesh = unit_cube();
         let mut opts = options();
-        opts.cutaway = Some([1.0, 1.0, 1.0, 0.9]);
+        // x + y + z <= 1.5 keeps 4 corners (0,0,0), (1,0,0), (0,1,0), (0,0,1)
+        // and slices the cube across 6 edges, forming a hexagonal cut face.
+        opts.cutaway = Some([1.0, 1.0, 1.0, 1.5]);
         let prepared = {
             let mut camera = iso_camera();
             prepare_scene(&mesh, &mut camera, &opts).unwrap()

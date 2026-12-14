@@ -897,9 +897,21 @@ fn draw_cell_3d(
         camera.map([x[0], x[1], x[2]])
     };
 
-    // fill the corner polygon when the cell has an area
+    // fill the cell faces (3D solid) or corner polygon (2D shell) when the cell has an area
     if let Some(fill_color) = fill {
-        if kind.nedge() > 0 {
+        if kind.nface() > 0 {
+            let nface_corner = kind.face_kind().map_or(0, |fk| fk.nedge());
+            if nface_corner >= 3 {
+                for f in 0..kind.nface() {
+                    let mut corners = Vec::with_capacity(nface_corner);
+                    for i in 0..nface_corner {
+                        let id = cell.points[kind.face_node_id(f, i)];
+                        corners.push(map_point(id));
+                    }
+                    canvas.polygon(&corners, &Stroke::none(), Some(fill_color.fill()));
+                }
+            }
+        } else if kind.nedge() > 0 {
             let mut corners = Vec::with_capacity(kind.nedge());
             for e in 0..kind.nedge() {
                 let id = cell.points[kind.edge_node_id(e, 0)];

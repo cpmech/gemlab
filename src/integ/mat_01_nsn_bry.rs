@@ -66,6 +66,9 @@ where
     if ncol_kk < jj0 + nnode {
         return Err("ncol(K) must be ≥ jj0 + nnode");
     }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
+    }
 
     // allocate auxiliary vector
     let mut un = Tensor1::new(); // unit normal vector
@@ -83,7 +86,7 @@ where
 
         // calculate interpolation functions and Jacobian
         (args.pad.fn_interp)(&mut args.pad.interp, iota); // N
-        let mag_n = args.pad.calc_normal_vector(&mut un, iota).unwrap(); // un
+        let mag_n = args.pad.calc_normal_vector(&mut un, iota)?; // un
 
         // radius @ x(ιᵖ) from the geometry
         let radius = if args.axisymmetric {

@@ -92,6 +92,9 @@ where
     if c.dim() < ii0 + nnode {
         return Err("c.len() must be ≥ ii0 + nnode");
     }
+    if args.axisymmetric && space_ndim != 2 {
+        return Err("axisymmetric requires space_ndim = 2");
+    }
 
     // allocate auxiliary vector
     let mut w = Tensor1::new();

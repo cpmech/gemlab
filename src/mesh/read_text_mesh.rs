@@ -67,6 +67,10 @@ impl DataForReadTextMesh {
             None => return Err("cannot read nmarked_face"),
         };
 
+        if self.ndim != 2 && self.ndim != 3 {
+            return Err("ndim must be 2 or 3");
+        }
+
         Ok(true) // returns true == parsed
     }
 
@@ -344,33 +348,33 @@ impl Mesh {
         };
 
         // read and parse points
-        for v in lines_iter.by_ref() {
-            let line = v.unwrap(); // must panic because no error expected here
-            if data.parse_point(&mut mesh, &line)? {
-                if data.current_npoint == data.npoint {
-                    break;
+        if data.npoint > 0 {
+            for v in lines_iter.by_ref() {
+                let line = v.unwrap(); // must panic because no error expected here
+                if data.parse_point(&mut mesh, &line)? {
+                    if data.current_npoint == data.npoint {
+                        break;
+                    }
                 }
             }
-        }
-
-        // check data
-        if data.current_npoint != data.npoint {
-            return Err("not all points have been found");
+            if data.current_npoint != data.npoint {
+                return Err("not all points have been found");
+            }
         }
 
         // read and parse cells
-        for v in lines_iter.by_ref() {
-            let line = v.unwrap(); // must panic because no error expected here
-            if data.parse_cell(&mut mesh, &line)? {
-                if data.current_ncell == data.ncell {
-                    break;
+        if data.ncell > 0 {
+            for v in lines_iter.by_ref() {
+                let line = v.unwrap(); // must panic because no error expected here
+                if data.parse_cell(&mut mesh, &line)? {
+                    if data.current_ncell == data.ncell {
+                        break;
+                    }
                 }
             }
-        }
-
-        // check data
-        if data.current_ncell != data.ncell {
-            return Err("not all cells have been found");
+            if data.current_ncell != data.ncell {
+                return Err("not all cells have been found");
+            }
         }
 
         // read and parse marked edges
@@ -510,31 +514,31 @@ impl Mesh {
         };
 
         // read and parse points
-        for line in lines_iter.by_ref() {
-            if data.parse_point(&mut mesh, line)? {
-                if data.current_npoint == data.npoint {
-                    break;
+        if data.npoint > 0 {
+            for line in lines_iter.by_ref() {
+                if data.parse_point(&mut mesh, line)? {
+                    if data.current_npoint == data.npoint {
+                        break;
+                    }
                 }
             }
-        }
-
-        // check data
-        if data.current_npoint != data.npoint {
-            return Err("not all points have been found");
+            if data.current_npoint != data.npoint {
+                return Err("not all points have been found");
+            }
         }
 
         // read and parse cells
-        for line in lines_iter.by_ref() {
-            if data.parse_cell(&mut mesh, line)? {
-                if data.current_ncell == data.ncell {
-                    break;
+        if data.ncell > 0 {
+            for line in lines_iter.by_ref() {
+                if data.parse_cell(&mut mesh, line)? {
+                    if data.current_ncell == data.ncell {
+                        break;
+                    }
                 }
             }
-        }
-
-        // check data
-        if data.current_ncell != data.ncell {
-            return Err("not all cells have been found");
+            if data.current_ncell != data.ncell {
+                return Err("not all cells have been found");
+            }
         }
 
         // read and parse marked edges

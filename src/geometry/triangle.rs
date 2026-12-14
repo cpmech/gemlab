@@ -38,7 +38,7 @@ pub fn triangle_coords(zeta: &mut [f64], xa: &[f64], xb: &[f64], xc: &[f64], xp:
 /// This function will panic if the array sizes are incorrect
 #[inline]
 pub fn in_triangle(zeta: &[f64]) -> bool {
-    !(zeta[0] < 0.0 || zeta[1] < 0.0 || zeta[2] < 0.0)
+    zeta[0] >= 0.0 && zeta[1] >= 0.0 && zeta[2] >= 0.0
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
