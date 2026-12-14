@@ -1,6 +1,6 @@
 [package]
 name = "gemlab"
-version = "7.0.0"
+version = "7.0.1"
 edition = "2024"
 license = "MIT"
 description = "Geometry, meshes, and numerical integration for finite element analyses"
@@ -17,7 +17,7 @@ intel_mkl = ["russell_lab/intel_mkl"]
 
 [dependencies]
 figsvg = "2.3.0"
-meshcraft = "0.2.1"
+meshcraft = "0.3"
 postcard = { version = "1.2", features = ["use-std"] }
 russell_lab = "6.1"
 russell_stat = "6.1"
