@@ -20,10 +20,10 @@ pub struct MeshQualityReport {
     pub node_count: usize,
     /// Total number of cells (elements) in the mesh.
     pub cell_count: usize,
-    /// Minimum corner scaled Jacobian across all cells.
-    pub min_scaled_jacobian: f64,
-    /// Minimum Gauss-point scaled Jacobian across all cells (tracks curved quadratic elements).
-    pub gauss_min_scaled_jacobian: f64,
+    /// Minimum Durand et al. (2019) quality measure across all cells.
+    pub min_durand_q: f64,
+    /// Arithmetic mean Durand et al. (2019) quality measure across all cells.
+    pub mean_durand_q: f64,
     /// Minimum corner angle (2D) or dihedral angle (3D) in degrees.
     pub min_angle_deg: f64,
     /// Maximum corner angle (2D) or dihedral angle (3D) in degrees.
@@ -39,8 +39,8 @@ impl From<mc_gemlab::MeshReport> for MeshQualityReport {
         Self {
             node_count: r.node_count,
             cell_count: r.cell_count,
-            min_scaled_jacobian: r.min_scaled_jacobian,
-            gauss_min_scaled_jacobian: r.gauss_min_scaled_jacobian,
+            min_durand_q: r.min_durand_q,
+            mean_durand_q: r.mean_durand_q,
             min_angle_deg: r.min_angle_deg,
             max_angle_deg: r.max_angle_deg,
             inverted_cells: r.inverted_cells,
@@ -50,8 +50,8 @@ impl From<mc_gemlab::MeshReport> for MeshQualityReport {
 }
 
 impl Mesh {
-    /// Computes geometric quality diagnostics (scaled Jacobians, corner/dihedral angles,
-    /// inverted cell count, and overall validity gate) using `meshcraft::gemlab`.
+    /// Computes geometric quality diagnostics (Durand et al. quality measure, corner/dihedral
+    /// angles, inverted cell count, and overall validity gate) using `meshcraft::gemlab`.
     ///
     /// Supported shapes: `Tri3`, `Tri6`, `Qua4`, `Qua8`, `Tet4`, `Tet10`, `Hex8`, `Hex20`.
     /// Works on meshes from [`super::Mesher`], [`super::Structured`], [`super::Blocks2d`],
@@ -150,8 +150,8 @@ mod tests {
         assert_eq!(rep.cell_count, q4.cells.len());
         assert!(rep.passed_gate);
         assert_eq!(rep.inverted_cells, 0);
-        assert!(rep.min_scaled_jacobian > 0.5);
-        assert!(rep.gauss_min_scaled_jacobian > 0.5);
+        assert!(rep.min_durand_q > 0.5);
+        assert!(rep.mean_durand_q > 0.5);
         assert!(rep.min_angle_deg > 45.0 && rep.max_angle_deg < 135.0);
 
         // Quadratic curved 2D Qua8 mesh
@@ -159,19 +159,19 @@ mod tests {
         let rep8 = q8.quality_report().unwrap();
         assert!(rep8.passed_gate);
         assert_eq!(rep8.inverted_cells, 0);
-        assert!(rep8.gauss_min_scaled_jacobian > 0.5);
+        assert!(rep8.min_durand_q > 0.5);
 
         // Structured 3D Hex8 and Hex20 meshes
         let h8 = Structured::quarter_ring_3d(1.0, 2.0, 1.0, &[1.0; 2], 3, 2, GeoKind::Hex8, false).unwrap();
         let reph8 = h8.quality_report().unwrap();
         assert!(reph8.passed_gate);
         assert_eq!(reph8.inverted_cells, 0);
-        assert!(reph8.min_scaled_jacobian > 0.5);
+        assert!(reph8.min_durand_q > 0.5);
 
         let h20 = Structured::quarter_ring_3d(1.0, 2.0, 1.0, &[1.0; 2], 3, 2, GeoKind::Hex20, false).unwrap();
         let reph20 = h20.quality_report().unwrap();
         assert!(reph20.passed_gate);
-        assert!(reph20.gauss_min_scaled_jacobian > 0.5);
+        assert!(reph20.min_durand_q > 0.5);
 
         // Block-generated mesh
         let mut block = Block::new(&[[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [0.0, 1.0]]).unwrap();
@@ -190,7 +190,14 @@ mod tests {
         // Serialization round-trip
         let json = serde_json::to_string(&rep_b).unwrap();
         let back: MeshQualityReport = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, rep_b);
+        assert_eq!(back.node_count, rep_b.node_count);
+        assert_eq!(back.cell_count, rep_b.cell_count);
+        assert_eq!(back.inverted_cells, rep_b.inverted_cells);
+        assert_eq!(back.passed_gate, rep_b.passed_gate);
+        assert!((back.min_durand_q - rep_b.min_durand_q).abs() < 1e-15);
+        assert!((back.mean_durand_q - rep_b.mean_durand_q).abs() < 1e-15);
+        assert!((back.min_angle_deg - rep_b.min_angle_deg).abs() < 1e-15);
+        assert!((back.max_angle_deg - rep_b.max_angle_deg).abs() < 1e-15);
     }
 
     #[test]
@@ -227,12 +234,12 @@ mod tests {
         m.smooth_mesh(SmoothPreset::Standard, 0).unwrap();
         assert_eq!(m.points[pid].coords, snap.points[pid].coords);
 
-        // Multi-pass smoothing improves minimum scaled Jacobian without inverting
+        // Multi-pass smoothing improves minimum Durand quality without inverting
         m.smooth_mesh(SmoothPreset::Standard, 2).unwrap();
         m.check_all().unwrap();
         let after = m.quality_report().unwrap();
         assert!(after.passed_gate);
-        assert!(after.min_scaled_jacobian >= before.min_scaled_jacobian);
+        assert!(after.min_durand_q >= before.min_durand_q);
 
         // Functional copy API still works
         let copy = m.smooth(SmoothPreset::Fast).unwrap();
@@ -266,7 +273,7 @@ mod tests {
         tet.check_all().unwrap();
         let after = tet.quality_report().unwrap();
         assert!(after.passed_gate);
-        assert!(after.min_scaled_jacobian >= before.min_scaled_jacobian - 1e-12);
+        assert!(after.min_durand_q >= before.min_durand_q - 1e-12);
 
         // Unknown backend_id error path
         assert_eq!(
